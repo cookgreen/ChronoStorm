@@ -38,7 +38,7 @@ class Button(Widget):
         
         if self.icon is not None:
             rect=self.absolute_rect
-            img=pygame.transform.scale(self.icon,rect.size)
+            img=self.scaled_image(self.icon)
             surface.blit(img,rect)
             if self.disabled:
                 shade=pygame.Surface(rect.size,pygame.SRCALPHA);shade.fill((0,0,0,115));surface.blit(shade,rect)
@@ -53,7 +53,7 @@ class Button(Widget):
                 frame_idx = 1 # 悬停态
                 
             img = self.shp_frames[frame_idx]
-            scaled_img = pygame.transform.scale(img, (self.absolute_rect.width, self.absolute_rect.height))
+            scaled_img = self.scaled_image(img)
             surface.blit(scaled_img, self.absolute_rect.topleft)
         else:
             color = (100, 100, 120) if self.is_pressed else ((80, 80, 100) if self.is_hovered else (60, 60, 80))
