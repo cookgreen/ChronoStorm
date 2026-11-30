@@ -4,6 +4,7 @@ import sys
 import ra2mix
 from config.config_loader import game_config
 from game.world.world import World
+from game.world.combat import WeaponRegistry, demo_weapon
 from game.world.terrain import TerrainAtlas
 from parsers.map_parser import MapData
 from game.entities.unit import Unit
@@ -77,9 +78,11 @@ class EngineCore:
         self.conscript_shp = ShpParser(cons_shp_bytes, self.unit_pal.colors)
         self.type_registry = None
         self.unit_factory = None
+        self.weapon_registry = None
         try:
             self.type_registry = TypeRegistry.load(self.assets)
             self.unit_factory = UnitFactory(self.type_registry, self.assets, self.unit_pal.colors)
+            self.weapon_registry = WeaponRegistry(self.type_registry.rules, self.type_registry.types.values())
             print(f'Loaded {len(self.type_registry.types)} entity types')
         except FileNotFoundError as exc:
             print(f'INI missing ({exc}); using legacy conscript demo')
@@ -104,10 +107,15 @@ class EngineCore:
         self.allied_construction_yard = Building(self.allied_construction_yard_shp, grid_x=9, grid_y=3, width_tiles=3, height_tiles=3)
         self.allied_refinary = Building(self.allied_refinary_shp, grid_x=12, grid_y=12, width_tiles=3, height_tiles=3)
         
+        self.game_world.player_owner = 'Soviet'
+        self.conscript.owner = 'Soviet'
         self.game_world.add_unit(self.conscript)
-        for identifier, x, y in [('E2', 4, 5), ('E2', 5, 4), ('E1', 4, 4),
-                                 ('E1', 6, 5), ('E1', 5, 6)]:
-            self.game_world.add_unit(self.create_demo_infantry(identifier, x, y))
+        for identifier, owner, x, y in [('E2', 'Soviet', 4, 5), ('E2', 'Soviet', 5, 4),
+                                         ('E1', 'Allied', 10, 7), ('E1', 'Allied', 11, 7),
+                                         ('E1', 'Allied', 10, 8)]:
+            unit = self.create_demo_infantry(identifier, x, y)
+            unit.owner = owner
+            self.game_world.add_unit(unit)
         self.game_world.add_building(self.reactor)
         self.game_world.add_building(self.construction_yard)
         self.game_world.add_building(self.allied_construction_yard)
@@ -155,6 +163,7 @@ class EngineCore:
                 try:
                     unit = self.unit_factory.create(placement.identifier,x,y)
                     unit.owner = placement.owner
+                    self.bind_weapons(unit)
                     unit.health = max(0,min(unit.max_health,unit.max_health*placement.health//256))
                     world.add_unit(unit)
                     continue
@@ -164,20 +173,37 @@ class EngineCore:
         for cell, value in data.overlays.items():
             if value != 255:
                 world.map_markers.append((data.normalize(*cell),(140,160,200)))
+        owners = [u.owner for u in world.units if u.owner.casefold() not in ('neutral','special','')]
+        requested = data.ini.get_string('Basic','Player')
+        world.player_owner = requested or next(iter(owners),'Player')
+        for owner in owners:
+            for ally in data.ini.get_string(owner,'Allies').split(','):
+                if ally.strip():
+                    world.allies.add((owner.casefold(),ally.strip().casefold()))
         self.game_world = world
         start = next((data.normalize(*cell) for _,cell in sorted(data.waypoints.items())
                       if cell in data.tiles), world.map.draw_order[len(world.map.draw_order)//2])
         world.map.center_on(start,(max(1,self.screen.get_width()-168),self.screen.get_height()))
         print(f'Loaded {data.name}: {len(data.tiles)} cells, {len(world.units)} infantry; markers are placeholders')
 
+    def bind_weapons(self, unit, demo=False):
+        if unit.unit_type is not None and self.weapon_registry is not None:
+            for name in (unit.unit_type.primary, unit.unit_type.secondary):
+                weapon = self.weapon_registry.get(name)
+                if weapon is not None and weapon not in unit.weapons:
+                    unit.weapons.append(weapon)
+        if demo and not unit.weapons:
+            unit.weapons.append(demo_weapon())
+        return unit
+
     def create_demo_infantry(self, identifier, x, y):
         if self.unit_factory is not None:
             for candidate in dict.fromkeys((identifier, 'E2')):
                 try:
-                    return self.unit_factory.create(candidate, x, y)
+                    return self.bind_weapons(self.unit_factory.create(candidate, x, y),demo=True)
                 except (KeyError, FileNotFoundError, NotImplementedError, ValueError) as exc:
                     print(f'Cannot create {candidate}: {exc}')
-        return Unit(self.conscript_shp, x, y, walk_sequence=Sequence(8, 6, 6, 10))
+        return self.bind_weapons(Unit(self.conscript_shp, x, y, walk_sequence=Sequence(8, 6, 6, 10)),demo=True)
 
     def get_file_bytes(self, mix_data, filename):
         for k, v in mix_data.items():
@@ -203,7 +229,7 @@ class EngineCore:
                     self.drag_start = pos
                     self.drag_additive = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
                 elif event.button == 3:
-                    self.game_world.move_selected(pos)
+                    self.game_world.command_at(pos)
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 if self.drag_start is not None and not blocked:
                     rect = self.selection_rect(pos)
@@ -246,7 +272,7 @@ class EngineCore:
             pygame.draw.rect(self.screen, (80, 255, 80), self.selection_rect(mouse_pos), 1)
 
         # 渲染调试信息
-        info_text = f"Grid: {self.game_world.hovered_grid} | Selected: {sum(u.selected for u in self.game_world.units)}"
+        info_text = f"Selected: {sum(u.selected for u in self.game_world.units)} | Units: {len(self.game_world.units)} | Losses: {self.game_world.casualties}"
         text_surf = self.font.render(info_text, True, (255, 255, 255))
         self.screen.blit(text_surf, (10, 10))
         
