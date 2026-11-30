@@ -133,14 +133,20 @@ class Unit:
         return rect is not None and rect.collidepoint(pos)
 
     def draw(self, surface, map_system):
-        rect = self.sprite_rect(map_system)
-        if rect is None:
+        if not self.shp.frames:
             return
+        x,y=self.screen_position(map_system)
+        # Voxel canvases all have the same dimensions. Cull before CPU rasterization.
+        probe=self.shp.frames[0] if hasattr(self.shp,'image') else self.shp.frames[self.current_frame % len(self.shp.frames)]
+        bounds=probe.get_rect(midbottom=(x,y+map_system.tile_height//2))
+        if not surface.get_rect().colliderect(bounds.inflate(48,32)):
+            return
+        image=self.sprite_image()
+        rect=image.get_rect(midbottom=(x,y+map_system.tile_height//2))
         if self.selected:
             x, y = self.screen_position(map_system)
             pygame.draw.ellipse(surface, (80, 255, 80),
                                 (int(x)-12, int(y)+3, 24, 12), 2)
-        image = self.sprite_image()
         surface.blit(image, rect)
         if self.selected:
             pygame.draw.rect(surface, (80, 255, 80), rect.inflate(4, 4), 1)
