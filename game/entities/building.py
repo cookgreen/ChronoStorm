@@ -78,7 +78,11 @@ class Building:
                 self.grid_y <= cell[1] < self.grid_y + self.height_tiles):
             return True
         rect = self.image_rect(map_system)
-        return rect is not None and rect.collidepoint(pos)
+        image = self.current_image()
+        if rect is None or image is None:
+            return False
+        visible = image.get_bounding_rect(min_alpha=1).move(rect.x, rect.y)
+        return visible.collidepoint(pos)
 
     def _draw_layer(self, surface, track, anchor, elapsed):
         if track.powered_light and not self.house_powered:
