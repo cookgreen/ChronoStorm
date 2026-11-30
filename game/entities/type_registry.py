@@ -51,6 +51,7 @@ class TypeRegistry:
               'BuildingTypes': 'building', 'AircraftTypes': 'aircraft'}
 
     def __init__(self, rules, art):
+        self.rules = rules
         self.types = {}
         for group, category in self.groups.items():
             for identifier in rules.section(group).values():
