@@ -28,7 +28,8 @@ class IniParser:
                 
             # 3. 解析 Section 节点 [NodeName]
             if line.startswith('[') and line.endswith(']'):
-                current_section = line[1:-1].strip()
+                name = line[1:-1].strip()
+                current_section = next((s for s in self.sections if s.casefold() == name.casefold()), name)
                 if current_section not in self.sections:
                     self.sections[current_section] = {}
             
@@ -36,7 +37,11 @@ class IniParser:
             elif current_section is not None and '=' in line:
                 # 只在第一个等号处分割，防止 value 里也有等号
                 key, value = line.split('=', 1)
-                self.sections[current_section][key.strip()] = value.strip()
+                entries = self.sections[current_section]
+                name = key.strip()
+                name = next((k for k in entries if k.casefold() == name.casefold()), name)
+                if name:
+                    entries[name] = value.strip()
                 
                 
     def get_string(self, section, key, default=""):
