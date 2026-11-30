@@ -3,7 +3,7 @@ from collections import deque
 from math import hypot
 from game.world.combat import combat_step, hostile, available_weapons, in_range, distance, target_distance
 from game.world.map import IsometricMap
-from game.world.formation import choose_slot, occupied_cells, segment_clear, anchor_blocked
+from game.world.formation import choose_slot, occupied_cells, segment_clear, anchor_blocked, footprint_segment_clear
 
 class World:
     def __init__(self, rows, cols, tile_shp, offset_x=0, offset_y=100):
@@ -155,18 +155,19 @@ class World:
     def update(self, mouse_pos, is_ui_hovered, dt=0.0):
         if self.intelligence is not None:
             self.intelligence.update(self)
-        blocked = self.blocked_cells()
         self.units[:] = [u for u in self.units if u.health > 0]
+        building_cells={(x,y) for b in self.buildings for x in range(b.grid_x,b.grid_x+b.width_tiles) for y in range(b.grid_y,b.grid_y+b.height_tiles)}
         for unit in self.units:
-            blocked = self.blocked_cells(unit)
-            self.prepare_attack(unit,dt,blocked)
+            terrain=self.map.blocked_for(unit)
+            if unit.attack_target is not None:
+                self.prepare_attack(unit,dt,terrain | building_cells)
             m = unit.movement
             # Retry a blocked route only from a cell center.
             if unit.attack_target is None and unit.wait_time >= 0.5 and unit.goal is not None and (m.x, m.y) == m.cell:
-                unit.move_to(unit.goal, self.map, blocked | self.occupied_by_others(unit))
+                unit.move_to(unit.goal, self.map, terrain | building_cells | self.occupied_by_others(unit))
                 unit.wait_time = 0.0
             def can_enter(start, end):
-                return segment_clear(start, end, anchor_blocked(blocked | self.occupied_by_others(unit),self.map.cols,self.map.rows,unit.movement.footprint))
+                return footprint_segment_clear(start,end,unit.movement.footprint,self.map.cols,self.map.rows,terrain,building_cells,self.occupied_by_others(unit))
             unit.update(dt, self.map, can_enter)
         self.shots = [(shot,ttl-dt) for shot,ttl in self.shots if ttl > dt]
         self.shots.extend((shot,.12) for shot in combat_step(self.units,dt,self.allies,self.buildings,self.intelligence.sees if self.intelligence is not None else None))
