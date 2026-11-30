@@ -48,3 +48,29 @@ def find_path(start, goal, cols, rows, blocked=(), *, diagonal=True):
                 parents[nxt] = cell
                 heappush(frontier, (new_cost + heuristic(nxt), next(order), new_cost, nxt))
     return None
+
+
+def nearest_reachable(start, cols, rows, blocked, accepts, *, max_nodes=4096):
+    """Find a reachable destination in one bounded cardinal search.
+
+    Used by scouting rather than trying A* repeatedly against disconnected
+    map regions. None means no destination found within this search budget.
+    """
+    from collections import deque
+    if not (0 <= start[0] < cols and 0 <= start[1] < rows) or start in blocked:
+        return None
+    seen={start}
+    queue=deque([start])
+    count=0
+    while queue and count<max_nodes:
+        cell=queue.popleft()
+        count+=1
+        if cell!=start and accepts(cell):
+            return cell
+        x,y=cell
+        for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
+            nxt=x+dx,y+dy
+            if 0<=nxt[0]<cols and 0<=nxt[1]<rows and nxt not in blocked and nxt not in seen:
+                seen.add(nxt)
+                queue.append(nxt)
+    return None
