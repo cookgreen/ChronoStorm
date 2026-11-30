@@ -36,7 +36,8 @@ def snapshot(world, economy, ai, settings):
             pos=(m.x,m.y), path=list(m.path), direction=m.direction,
             goal=u.goal, target=ids.get(id(u.attack_target)), cooldown=u.cooldown,
             chase_retry=u.chase_retry, wait_time=u.wait_time, facing=u.facing,
-            selected=u.selected))
+            selected=u.selected, dock_time=getattr(u,'dock_time',0),
+            heading=getattr(m,'heading',0), hull=getattr(u,'hull_heading',0), turret=getattr(u,'turret_heading',0)))
     buildings = [dict(owner=b.owner, type=b.build_spec.id,
         cell=(b.grid_x,b.grid_y), health=b.health) for b in world.buildings]
     houses = {k:dict(credits=h.credits,mining_time=h.mining_time,
@@ -46,7 +47,8 @@ def snapshot(world, economy, ai, settings):
         houses=houses,ore=[[x,y,n] for (x,y),n in sorted(economy.ore.items())],
         raid=ai.raid_started,ai_elapsed=ai.elapsed,casualties=world.casualties,
         destroyed=world.destroyed_buildings,
-        explored=sorted(world.visibility.explored) if getattr(world,'visibility',None) else [])
+        explored=sorted(world.visibility.explored) if getattr(world,'visibility',None) else [],
+        intelligence={k:sorted(v.explored) for k,v in world.intelligence.houses.items()} if getattr(world,'intelligence',None) else {})
 
 
 def save(path, data):
@@ -143,7 +145,9 @@ def restore(data, create_match, create_ai):
             last = c
         x,y = row['pos']
         m.x,m.y = num(x,0,17),num(y,0,17)
-        reserved = {start}
+        from game.world.formation import footprint_cells
+        size=getattr(m,'footprint',(1,1))
+        reserved = footprint_cells(start,size)
         if (m.x,m.y)!=start:
             if not m.path:
                 raise ValueError('Missing active segment')
@@ -152,8 +156,8 @@ def restore(data, create_match, create_ai):
             fraction = (m.x-start[0])/dx if dx else (m.y-start[1])/dy
             if not 0<fraction<1 or abs(m.x-start[0]-dx*fraction)>1e-6 or abs(m.y-start[1]-dy*fraction)>1e-6:
                 raise ValueError('Position outside active segment')
-            reserved.add((tx,ty))
-        if reserved & occupied:
+            reserved.update(footprint_cells((tx,ty),size))
+        if any(not world.map.contains(c) for c in reserved) or reserved & occupied:
             raise ValueError('Overlapping occupancy')
         occupied.update(reserved)
         dx,dy = row['direction']
@@ -163,6 +167,11 @@ def restore(data, create_match, create_ai):
         u.chase_retry = num(row['chase_retry'],0,100)
         u.wait_time = num(row['wait_time'],0,1e9)
         u.facing = integer(row['facing'],0,7)
+        u.dock_time = num(row.get('dock_time',0),0,.5)
+        u.docking = u.dock_time>0
+        m.heading = num(row.get('heading',0),0,360)
+        u.hull_heading = num(row.get('hull',0),0,32)
+        u.turret_heading = num(row.get('turret',0),0,32)
         u.selected = row['selected'] is True and u.owner=='Player'
         world.add_unit(u)
     entities = world.units+world.buildings
@@ -200,6 +209,11 @@ def restore(data, create_match, create_ai):
     ai.elapsed = num(data['ai_elapsed'],0,1)
     world.casualties = integer(data['casualties'],0,1_000_000)
     world.destroyed_buildings = integer(data['destroyed'],0,1_000_000)
+    if getattr(world,'intelligence',None):
+        for key,vis in world.intelligence.houses.items():
+            vis.explored={cell(c) for c in data.get('intelligence',{}).get(key,[])}
+            vis._signature=None
+        world.intelligence.update(world)
     if getattr(world,'visibility',None):
         world.visibility.explored = {cell(c) for c in data.get('explored',[])}
         world.visibility.update(world,world.player_owner)
