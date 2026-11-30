@@ -1,4 +1,5 @@
 import pygame
+import math
 
 class IsometricMap:
     def __init__(self, rows, cols, tile_shp, offset_x=0, offset_y=100):
@@ -21,7 +22,7 @@ class IsometricMap:
         adj_y = screen_y - self.offset_y
         grid_x = (adj_x / (self.tile_width / 2) + adj_y / (self.tile_height / 2)) / 2
         grid_y = (adj_y / (self.tile_height / 2) - adj_x / (self.tile_width / 2)) / 2
-        return int(grid_x), int(grid_y)
+        return math.floor(grid_x + 0.5), math.floor(grid_y + 0.5)
 
     def draw_terrain(self, surface):
         for x in range(self.cols):
