@@ -244,7 +244,7 @@ class EngineCore:
             if self.radar_rect and self.game_state.has_radar and event.type==pygame.MOUSEBUTTONDOWN and event.button==1 and self.radar_rect.collidepoint(pos):
                 r=self.radar_rect;m=self.game_world.map
                 c=((pos[0]-r.x)*m.cols//r.width,(pos[1]-r.y)*m.rows//r.height)
-                if m.contains(c): m.center_on(c,(self.screen.get_width()-168,self.screen.get_height()))
+                if m.contains(c): m.center_on(c,viewport.size)
                 continue
             sidebar_handled = self.sidebar_ui.handle_event(event, pos)
             debug_handled = self.debug_ui.handle_event(event, pos)
@@ -361,7 +361,10 @@ class EngineCore:
                 if world.visibility is None or world.visibility.sees(e):
                     dot((e.grid_x,e.grid_y),owner_color(e.owner) or (165,165,165))
             polygon=minimap_view_polygon(m,tuple(self.viewport_rect()),r)
+            old_clip=self.screen.get_clip()
+            self.screen.set_clip(r)
             pygame.draw.polygon(self.screen,(235,245,235),polygon,1)
+            self.screen.set_clip(old_clip)
 
         if self.result!='playing':
             banner=self.font.render(self.result.upper()+' — ESC to exit',True,(255,230,90))
