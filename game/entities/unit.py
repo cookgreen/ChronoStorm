@@ -15,6 +15,16 @@ def voxel_heading_from_grid(dx, dy, tile_width=60, tile_height=30, forward_offse
     return (round((angle + forward_offset) / 11.25) % 32)
 
 
+def shp_facing_from_grid(dx, dy, tile_width=60, tile_height=30):
+    """Return the RA2 clockwise eight-way SHP facing from a map-grid vector."""
+    screen_x = (dx - dy) * tile_width / 2.0
+    screen_y = (dx + dy) * tile_height / 2.0
+    if abs(screen_x) + abs(screen_y) < 1e-9:
+        return None
+    angle = math.degrees(math.atan2(screen_y, screen_x))
+    return (round(angle / 45.0) + 2) % 8
+
+
 def approach_heading(current, target, max_steps):
     delta = (target - current + 16.0) % 32.0 - 16.0
     step = max(0.0, max_steps)
@@ -95,12 +105,12 @@ class Unit:
     def face_target(self, target):
         dx, dy = target.grid_x-self.grid_x, target.grid_y-self.grid_y
         if dx or dy:
-            angle = math.degrees(math.atan2(dx+dy, dx-dy))
-            sector = int(((angle + 90) % 360 + 22.5) // 45) % 8
             if hasattr(self.shp,'image'):
                 self.turret_heading = voxel_heading_from_grid(dx,dy)
             else:
-                self.facing = (8-sector) % 8
+                facing = shp_facing_from_grid(dx,dy)
+                if facing is not None:
+                    self.facing = facing
             self.current_frame = self.ready_sequence.frame(self.facing, 0, len(self.shp.frames))
 
     def update(self, dt, map_system, can_enter=None):
@@ -113,11 +123,9 @@ class Unit:
             self.goal = None
         dx, dy = self.movement.direction
         if moving and (dx or dy) and not hasattr(self.shp,'image'):
-            screen_dx = (dx - dy) * map_system.tile_width / 2
-            screen_dy = (dx + dy) * map_system.tile_height / 2
-            angle = math.degrees(math.atan2(screen_dy, screen_dx))
-            sector = int(((angle + 90) % 360 + 22.5) // 45) % 8
-            self.facing = (8 - sector) % 8
+            facing = shp_facing_from_grid(dx,dy,map_system.tile_width,map_system.tile_height)
+            if facing is not None:
+                self.facing = facing
         if hasattr(self.shp,'image'):
             if self.movement.path:
                 if self.movement.turn_rate:
