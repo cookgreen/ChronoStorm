@@ -23,7 +23,11 @@ def lzo_decode(data, size):
     try:
         import lzo
     except ImportError:
-        _, fn = native_lzo()
+        try:
+            _, fn = native_lzo()
+        except (RuntimeError,OSError):
+            from parsers.lzo1x import decode_lzo1x
+            return decode_lzo1x(data,size)
         src = ctypes.create_string_buffer(data)
         dst = ctypes.create_string_buffer(size)
         length = ctypes.c_size_t(size)
