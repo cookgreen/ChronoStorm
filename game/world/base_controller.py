@@ -66,6 +66,11 @@ class BaseController:
         return self.has_power and self.has_radar_building
 
     def options(self):
+        if self.stock_options:
+            from game.world.stock_scenario import PROFILES
+            profile=PROFILES.get(self.player.name)
+            if profile:
+                return [self.specs.get(profile[k].casefold()) for k in ('power','barracks','refinery','infantry','factory','tank','harvester','radar')]
         country = (self.player.country or self.player.name).casefold()
         available = [s for s in self.specs.values()
                      if s.tech_level >= 0 and s.tech_level <= self.player.tech_level
