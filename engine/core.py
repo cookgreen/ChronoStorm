@@ -1,6 +1,7 @@
 import pygame
 import os
 import sys
+from time import perf_counter
 from config.config_loader import game_config
 from game.world.world import World
 from game.world.base_controller import BaseController
@@ -44,6 +45,11 @@ class EngineCore:
         self.clock=pygame.time.Clock()
         self.fps=win_cfg["fps"]
         self.running=True
+        self.perf_text='FPS: warming up'
+        self.perf_samples=0
+        self.perf_update=0.0
+        self.perf_draw=0.0
+        self.perf_start=perf_counter()
         self.drag_start=None
         self.drag_additive=False
         self.font=pygame.font.SysFont("arial",18)
@@ -282,6 +288,7 @@ class EngineCore:
         state = self.game_state
         power = self.font.render(f'Power: {state.player.power_output}/{state.player.power_drain} | Ore: {sum(state.ore.values())} | {state.message}', True, (220,220,220))
         self.screen.blit(power,(10,32))
+        self.screen.blit(self.font.render(self.perf_text,True,(170,220,170)),(10,54))
         
         self.sidebar_ui.draw(self.screen)
         self.debug_ui.draw(self.screen)
@@ -307,8 +314,21 @@ class EngineCore:
             dt = self.clock.tick(self.fps) / 1000.0 
             
             mouse_pos, is_ui_hovered = self.handle_events()
+            start=perf_counter()
             self.update(dt, mouse_pos, is_ui_hovered)
+            middle=perf_counter()
             self.draw(mouse_pos)
+            end=perf_counter()
+            self.perf_samples+=1
+            self.perf_update+=middle-start
+            self.perf_draw+=end-middle
+            elapsed=end-self.perf_start
+            if elapsed>=1:
+                n=self.perf_samples
+                self.perf_text=f'FPS: {n/elapsed:.1f} | Update: {1000*self.perf_update/n:.1f} ms | Draw: {1000*self.perf_draw/n:.1f} ms'
+                self.perf_samples=0
+                self.perf_update=self.perf_draw=0.0
+                self.perf_start=end
             
         pygame.quit()
         sys.exit()
