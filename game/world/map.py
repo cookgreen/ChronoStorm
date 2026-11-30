@@ -167,8 +167,16 @@ class IsometricMap:
         if self.tiles is None:
             return self._draw_terrain(surface,visibility)
         # Terrain is static: rebuild only if camera, viewport or fog changes.
-        fog_version=None if visibility is None else getattr(visibility,'version',0)
-        key=(surface.get_size(),round(self.offset_x),round(self.offset_y),fog_version)
+        if visibility is None:
+            fog_key=None
+        elif hasattr(visibility,'version'):
+            fog_key=(visibility,visibility.version)
+        else:
+            # External visibility adapters may mutate sets without a revision counter.
+            fog_key=(frozenset(visibility.visible),frozenset(visibility.explored))
+        # Use the exact projection offsets: rounding a cache key while drawing with
+        # fractional coordinates can shift sprites relative to the cached terrain.
+        key=(surface.get_size(),self.offset_x,self.offset_y,fog_key)
         if key!=self._terrain_cache_key:
             layer=pygame.Surface(surface.get_size(),pygame.SRCALPHA)
             self._draw_terrain(layer,visibility)
