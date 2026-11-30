@@ -3,7 +3,7 @@ from collections import deque
 from math import hypot
 from game.world.combat import combat_step, hostile, available_weapons, in_range, distance, target_distance
 from game.world.map import IsometricMap
-from game.world.formation import choose_slot, occupied_cells, segment_clear
+from game.world.formation import choose_slot, occupied_cells, segment_clear, anchor_blocked
 
 class World:
     def __init__(self, rows, cols, tile_shp, offset_x=0, offset_y=100):
@@ -25,8 +25,8 @@ class World:
     def add_building(self, building):
         self.buildings.append(building)
 
-    def blocked_cells(self):
-        return self.map.terrain_blocked | {
+    def blocked_cells(self, unit=None):
+        return (self.map.blocked_for(unit) if unit is not None else self.map.terrain_blocked) | {
             (x, y)
             for b in self.buildings
             for x in range(b.grid_x, b.grid_x + b.width_tiles)
@@ -96,7 +96,7 @@ class World:
             return
         unit.chase_retry = .5
         occupied = blocked | self.occupied_by_others(unit)
-        cell = self.firing_cell(unit,target,occupied)
+        cell = self.firing_cell(unit,target,anchor_blocked(occupied,self.map.cols,self.map.rows,unit.movement.footprint))
         if cell is not None:
             unit.move_to(cell,self.map,occupied)
         else:
@@ -133,11 +133,13 @@ class World:
         for unit in selected:
             m = unit.movement
             start = m.path[0] if (m.x, m.y) != m.cell and m.path else m.cell
+            blocked = self.blocked_cells(unit)
             reserved = self.occupied_by_others(unit)
             reserved.update(other.goal for other in self.units
                             if other is not unit and other.goal is not None)
             slot = choose_slot(start, target, self.map.cols, self.map.rows,
-                               blocked, reserved)
+                               anchor_blocked(blocked,self.map.cols,self.map.rows,unit.movement.footprint),
+                               anchor_blocked(reserved,self.map.cols,self.map.rows,unit.movement.footprint))
             if slot is not None:
                 if unit.move_to(slot, self.map, blocked):
                     unit.attack_target = None
@@ -148,6 +150,7 @@ class World:
         blocked = self.blocked_cells()
         self.units[:] = [u for u in self.units if u.health > 0]
         for unit in self.units:
+            blocked = self.blocked_cells(unit)
             self.prepare_attack(unit,dt,blocked)
             m = unit.movement
             # Retry a blocked route only from a cell center.
@@ -155,7 +158,7 @@ class World:
                 unit.move_to(unit.goal, self.map, blocked | self.occupied_by_others(unit))
                 unit.wait_time = 0.0
             def can_enter(start, end):
-                return segment_clear(start, end, blocked | self.occupied_by_others(unit))
+                return segment_clear(start, end, anchor_blocked(blocked | self.occupied_by_others(unit),self.map.cols,self.map.rows,unit.movement.footprint))
             unit.update(dt, self.map, can_enter)
         self.shots = [(shot,ttl-dt) for shot,ttl in self.shots if ttl > dt]
         self.shots.extend((shot,.12) for shot in combat_step(self.units,dt,self.allies,self.buildings))
