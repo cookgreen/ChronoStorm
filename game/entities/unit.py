@@ -11,7 +11,9 @@ def voxel_heading_from_grid(dx, dy, tile_width=60, tile_height=30, forward_offse
     screen_y = (dx + dy) * tile_height / 2.0
     if abs(screen_x) + abs(screen_y) < 1e-9:
         return None
-    angle = math.degrees(math.atan2(screen_y, screen_x))
+    # VoxelSprite projects its ground-plane Y axis at half vertical scale.
+    # Invert that projection before converting to the model rotation angle.
+    angle = math.degrees(math.atan2(screen_y * 2.0, screen_x))
     return (round((angle + forward_offset) / 11.25) % 32)
 
 
