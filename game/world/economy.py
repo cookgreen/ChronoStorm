@@ -37,7 +37,7 @@ class House:
     country: str = ''
     tech_level: int = 10
     buildings: list = field(default_factory=list)
-    queues: dict = field(default_factory=lambda: {'building': deque(), 'infantry': deque()})
+    queues: dict = field(default_factory=lambda: {'building': deque(), 'infantry': deque(), 'vehicle': deque()})
     mining_time: float = 0.0
 
     @property
@@ -53,7 +53,7 @@ class House:
         return self.power_output >= self.power_drain
 
     def has_factory(self, category):
-        kind = {'building': 'buildingtype', 'infantry': 'infantrytype'}.get(category)
+        kind = {'building': 'buildingtype', 'infantry': 'infantrytype', 'vehicle': 'unittype'}.get(category)
         return any(b.build_spec.factory.casefold() == kind for b in self.buildings)
 
     def meets(self, spec):
@@ -116,7 +116,7 @@ class House:
             if not self.meets(job.spec):
                 continue
             job.elapsed = min(job.spec.duration, job.elapsed + max(0, dt)*(1 if self.powered else .5))
-            if job.progress >= 1 and category == 'infantry' and complete(job.spec):
+            if job.progress >= 1 and category != 'building' and complete(job.spec):
                 queue.popleft()
 
     def ready_building(self):
