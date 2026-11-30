@@ -3,11 +3,11 @@ from pathlib import Path
 
 BASE_ROOTS=('ra2.mix','language.mix','lang.mix','theme.mix','multi.mix')
 YR_ROOTS=('ra2md.mix','langmd.mix','thememd.mix','multimd.mix')
-NESTED=('cache.mix','conquer.mix','generic.mix','isogen.mix','isosnow.mix','isotemp.mix',
+NESTED=('cameo.mix','cache.mix','conquer.mix','generic.mix','isogen.mix','isosnow.mix','isotemp.mix',
         'isourb.mix','multi.mix','maps01.mix','maps02.mix','load.mix','local.mix','neutral.mix','netural.mix','sidec01.mix',
         'sidec02.mix','sidenc01.mix','sidenc02.mix','sno.mix','snow.mix','tem.mix',
         'temperat.mix','urb.mix','urban.mix')
-YR_NESTED=('cachemd.mix','conqmd.mix','genermd.mix','isogenmd.mix','isourbmd.mix',
+YR_NESTED=('cameomd.mix','cachemd.mix','conqmd.mix','genermd.mix','isogenmd.mix','isourbmd.mix',
            'localmd.mix','multimd.mix','mapsmd03.mix','loadmd.mix','sidec01md.mix','sidec02md.mix','sidec03md.mix',
            'desert.mix','des.mix','lunarmd.mix','lun.mix','urbannmd.mix','ubn.mix')
 
