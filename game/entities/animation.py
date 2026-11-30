@@ -37,6 +37,9 @@ class AnimationTrack:
     offset_x: int = 0
     offset_y: int = 0
     z_adjust: int = 0
+    y_sort: int = 0
+    powered: bool = True
+    powered_light: bool = False
     layer: str = "ground"
 
     def frame_index(self, elapsed, total=None):
