@@ -1,4 +1,5 @@
 """Asset-independent skirmish rules and opponent controller."""
+from types import SimpleNamespace
 from game.world.economy import BuildSpec, footprint
 from game.world.combat import hostile, distance, available_weapons
 
@@ -38,7 +39,7 @@ class SkirmishAI:
         h = self.house
         units = [u for u in self.world.units if u.health > 0 and u.owner.casefold()==h.name.casefold()]
         enemies = [e for e in self.world.units+self.world.buildings if e.health>0
-                   and hostile(h,e,self.world.allies)]
+                   and hostile(SimpleNamespace(owner=h.name),e,self.world.allies)]
         if not enemies:
             return
         ready = h.ready_building()
