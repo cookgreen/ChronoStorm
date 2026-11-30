@@ -32,6 +32,8 @@ from pathlib import Path
 from engine.stock_audio import StockAudio
 from engine.camera import CameraController
 from engine.radar import RadarRenderer
+from game.world.match_session import MatchSession
+from game.ui.match_overlay import MatchOverlay
 
 class EngineCore:
     def __init__(self, map_path=None, edition='ra2', asset_dir='assets/mix',
@@ -147,6 +149,9 @@ class EngineCore:
         self.ai=[]
         self.opponents=[]
         self.result='playing'
+        self.match=None
+        self.match_overlay=None
+        self.exit_action='quit'
         if self.stock_skirmish:
             self.opponents=[owner for owner,_ in roster[1:]]
             for owner in self.opponents:
@@ -157,6 +162,8 @@ class EngineCore:
             world.intelligence=Intelligence()
             world.intelligence.update(world)
             world.visibility=world.intelligence.for_owner(world.player_owner)
+            self.match=MatchSession(world.player_owner,tuple(self.opponents))
+            self.match_overlay=MatchOverlay()
         world.map.center_on(start,(max(1,self.screen.get_width()-168),self.screen.get_height()))
         if self.stock_skirmish and self.game_state.player.power_output<=0:
             raise ValueError('Starting power plant provides zero power: check actual Rules.ini Power field')
@@ -230,6 +237,25 @@ class EngineCore:
         viewport=self.viewport_rect()
         for event in pygame.event.get():
             pos = getattr(event, "pos", pygame.mouse.get_pos())
+            if event.type == pygame.QUIT:
+                self.running = False
+                self.exit_action = 'quit'
+                break
+            if self.match is not None:
+                if self.match.choices():
+                    self.match_overlay.event(event, self.screen.get_size(), self.match)
+                    self.result = self.match.result
+                    if self.match.exit_action is not None:
+                        self.exit_action = self.match.exit_action
+                        self.running = False
+                        break
+                    continue
+                if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_p):
+                    self.match.toggle_pause()
+                    self.drag_start = None
+                    self.camera.end_drag()
+                    self.game_state.cancel_action()
+                    continue
             if event.type==pygame.MOUSEBUTTONDOWN and event.button==2 and viewport.collidepoint(pos):
                 self.camera.begin_drag(pos)
                 self.drag_start=None
@@ -312,6 +338,8 @@ class EngineCore:
                            max(1, abs(x-pos[0])), max(1, abs(y-pos[1])))
 
     def update(self, dt, mouse_pos, is_ui_hovered):
+        if self.match is not None and not self.match.active:
+            return
         keys=pygame.key.get_pressed()
         key_vector=(int(keys[pygame.K_LEFT])-int(keys[pygame.K_RIGHT]),
                     int(keys[pygame.K_UP])-int(keys[pygame.K_DOWN]))
@@ -328,9 +356,15 @@ class EngineCore:
             self.game_state.update(min(dt,.1))
             self.perf_detail['Eco']=self.perf_detail.get('Eco',0)+(perf_counter()-t)*1000
             t=perf_counter()
-            if self.ai:
-                for ai in self.ai: ai.update(min(dt,.1))
-                self.result=elimination(self.game_world,self.game_world.player_owner,self.opponents)
+            if self.match is not None:
+                # Resolve elimination before any AI receives another turn.
+                self.result = self.match.advance(self.game_world,min(dt,.1))
+                if self.match.active:
+                    for ai in self.ai:
+                        if any(e.health>0 and e.owner.casefold()==ai.house.name.casefold()
+                               for e in self.game_world.units+self.game_world.buildings):
+                            ai.update(min(dt,.1))
+                    self.result = self.match.advance(self.game_world,0.0)
             self.perf_detail['AI']=self.perf_detail.get('AI',0)+(perf_counter()-t)*1000
         self.sidebar_ui.update(dt, self.game_state)
         self.debug_ui.update(dt, self.game_state)
@@ -380,9 +414,8 @@ class EngineCore:
             self.radar_renderer.draw(self.screen, self.radar_rect, self.game_world,
                                      self.viewport_rect())
 
-        if self.result!='playing':
-            banner=self.font.render(self.result.upper()+' — ESC to exit',True,(255,230,90))
-            self.screen.blit(banner,banner.get_rect(center=(self.screen.get_width()//2,64)))
+        if self.match is not None and self.match.choices():
+            self.match_overlay.draw(self.screen,self.match,self.game_world,self.game_state)
         pygame.display.flip()
 
     def run(self):
@@ -391,6 +424,8 @@ class EngineCore:
             dt = self.clock.tick(self.fps) / 1000.0 
             
             mouse_pos, is_ui_hovered = self.handle_events()
+            if not self.running:
+                break
             start=perf_counter()
             self.update(dt, mouse_pos, is_ui_hovered)
             middle=perf_counter()
@@ -409,5 +444,10 @@ class EngineCore:
                 self.perf_update=self.perf_draw=0.0
                 self.perf_start=end
             
-        pygame.quit()
-        sys.exit()
+        return self.exit_action
+
+    def close(self):
+        try:
+            self.assets.close()
+        finally:
+            pygame.quit()
