@@ -265,9 +265,11 @@ class World:
             entity.draw(surface, self.map)
             if entity in self.buildings:
                 rect = entity.image_rect(self.map)
-                if rect is not None:
+                image = entity.current_image()
+                if rect is not None and image is not None:
+                    bounds = image.get_bounding_rect(min_alpha=1).move(rect.x,rect.y)
                     ratio = max(0,min(1,entity.health/max(1,entity.max_health)))
-                    bar = pygame.Rect(rect.centerx-20,rect.top-6,40,4)
+                    bar = pygame.Rect(bounds.centerx-20,bounds.top-6,40,4)
                     pygame.draw.rect(surface,(45,45,45),bar)
                     pygame.draw.rect(surface,(75,210,75),(bar.x,bar.y,int(40*ratio),4))
             if entity in self.units:
