@@ -238,6 +238,16 @@ class EngineCore:
             if event.type==pygame.MOUSEBUTTONUP and event.button==2:
                 self.camera.end_drag()
                 continue
+            if event.type==pygame.KEYDOWN and pygame.K_0<=event.key<=pygame.K_9:
+                number=event.key-pygame.K_0
+                if event.mod & pygame.KMOD_CTRL:
+                    self.game_world.assign_group(number)
+                else:
+                    self.game_world.recall_group(number)
+                continue
+            if event.type==pygame.KEYDOWN and event.key==pygame.K_s and self.result=='playing':
+                self.game_world.stop_selected()
+                continue
             if event.type==pygame.KEYDOWN and event.key==pygame.K_HOME:
                 self.center_camera()
                 continue
