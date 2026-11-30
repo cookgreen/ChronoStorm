@@ -28,10 +28,11 @@ from game.world.visibility import Intelligence
 from game.world.transport import Transport
 from game.world.skirmish import match_result
 from pathlib import Path
+from engine.stock_audio import StockAudio
 
 class EngineCore:
     def __init__(self, map_path=None, edition='ra2', asset_dir='assets/mix',
-                 stock_skirmish=False, credits=10000, attack_size=5):
+                 stock_skirmish=False, credits=10000, attack_size=5, music=None):
         pygame.init()
         win_cfg=game_config.settings["window"]
         self.screen=pygame.display.set_mode((win_cfg["width"],win_cfg["height"]),pygame.FULLSCREEN)
@@ -46,6 +47,8 @@ class EngineCore:
         self.edition=edition
         self.asset_dir=asset_dir
         mount_install(self.assets,asset_dir,edition)
+        self.audio=StockAudio(self.assets,asset_dir)
+        if music and not self.audio.music(music): print('Music unavailable: '+music)
         self.type_registry=TypeRegistry.load(self.assets,loose_dir=asset_dir,
             rules_name='rulesmd.ini' if edition=='yr' else 'rules.ini',
             art_name='artmd.ini' if edition=='yr' else 'art.ini')
@@ -204,14 +207,17 @@ class EngineCore:
                     if self.game_state.placing:
                         self.game_state.placing = False
                     else:
-                        self.game_world.command_at(pos)
+                        if self.game_world.command_at(pos):
+                            u=next((u for u in self.game_world.units if u.selected and u.unit_type),None)
+                            if u: self.audio.play(self.type_registry.rules.get_string(u.unit_type.id,'VoiceMove'))
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 if self.drag_start is not None and not blocked:
                     rect = self.selection_rect(pos)
                     if max(rect.width, rect.height) >= 5:
                         self.game_world.select_rect(rect, self.drag_additive)
                     else:
-                        self.game_world.select_at(pos, self.drag_additive)
+                        u=self.game_world.select_at(pos, self.drag_additive)
+                        if u and u.unit_type: self.audio.play(self.type_registry.rules.get_string(u.unit_type.id,'VoiceSelect'))
                 self.drag_start = None
             elif event.type == pygame.WINDOWFOCUSLOST:
                 self.drag_start = None
