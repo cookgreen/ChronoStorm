@@ -5,10 +5,15 @@ from game.entities.animation import Sequence
 
 
 class Unit:
-    def __init__(self, shp_parser, grid_x, grid_y, walk_sequence=None):
+    def __init__(self, shp_parser, grid_x, grid_y, walk_sequence=None,
+                 ready_sequence=None, speed=2.0, unit_type=None):
         self.shp = shp_parser
-        self.movement = GridMovement(grid_x, grid_y)
-        self.current_frame = 0
+        self.movement = GridMovement(grid_x, grid_y, speed=speed)
+        self.unit_type = unit_type
+        self.ready_sequence = ready_sequence or Sequence()
+        self.max_health = unit_type.strength if unit_type else 100
+        self.health = self.max_health
+        self.current_frame = self.ready_sequence.frame(0, 0, len(self.shp.frames))
         self.facing = 0
         self.walk_sequence = walk_sequence
         self.animation_time = 0.0
@@ -48,7 +53,7 @@ class Unit:
             sector = int(((angle + 90) % 360 + 22.5) // 45) % 8
             self.facing = (8 - sector) % 8
         self.animation_time = self.animation_time + max(0, dt) if moving else 0.0
-        sequence = self.walk_sequence if moving and self.walk_sequence else Sequence()
+        sequence = self.walk_sequence if moving and self.walk_sequence else self.ready_sequence
         self.current_frame = sequence.frame(self.facing, self.animation_time, len(self.shp.frames))
 
     def screen_position(self, map_system):
