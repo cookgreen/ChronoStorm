@@ -125,6 +125,8 @@ class EngineCore:
         general=self.type_registry.rules.section('General')
         groups={k.removeprefix('prerequisite'):tuple(v.strip().casefold() for v in value.split(',') if v.strip()) for k,value in general.items() if k.startswith('prerequisite')}
         for house in self.game_state.houses.values(): house.prerequisite_groups=groups
+        print(f'Map: {data.name if self.map_data else "Clear test arena"}; ore cells: {len(ore)}; ore credits: {sum(ore.values())}; static art: {len(world.static_art)}')
+        if not ore: print('Warning: no mineable ore recognized on this map; check overlay types and selected map mode.')
         self.game_state.ore=ore
         world.ore=ore
         self.game_state.transport=Transport(self.game_state)
