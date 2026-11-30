@@ -38,8 +38,10 @@ def catalog(registry, demo=False):
 
 
 class BuildingFactory:
-    def __init__(self, registry, assets, palette, specs):
+    def __init__(self, registry, assets, palette, specs, strict=False, theater='TEMPERATE'):
         self.registry = registry
+        self.strict = strict
+        self.theater = theater
         self.assets = assets
         self.palette = palette
         self.specs = specs
@@ -59,12 +61,18 @@ class BuildingFactory:
         if key not in self.sprites:
             names = [key]
             if len(key)>2 and key[1]=='a':
-                names.insert(0,key[0]+'g'+key[2:])
+                letter = {'TEMPERATE':'t','SNOW':'a','URBAN':'u','NEWURBAN':'n','DESERT':'d','LUNAR':'l'}.get(self.theater,'t')
+                names = [key[0]+letter+key[2:], key[0]+'g'+key[2:], key]
             data = next((d for n in names if (d:=self.assets.get_file(n+'.shp'))),None)
+            if not data and self.strict:
+                raise FileNotFoundError('Building art: '+', '.join(n+'.shp' for n in names))
             try:
                 self.sprites[key] = ShpParser(data,self.palette) if data else None
-            except (ValueError,IndexError,EOFError,struct.error):
+            except (ValueError,IndexError,EOFError,struct.error) as exc:
+                if self.strict: raise ValueError(f'Invalid building art {image}: {exc}') from exc
                 self.sprites[key] = None
+        if self.strict and (not self.sprites[key] or not self.sprites[key].frames or not self.sprites[key].frames[0].get_bounding_rect().width):
+            raise ValueError(f'Empty building art {image}')
         building = Building(self.sprites[key],x,y,*spec.foundation)
         building.build_spec = spec
         building.owner = owner
