@@ -134,6 +134,7 @@ class EngineCore:
         self.sidebar_ui=UIManager(self.assets,self.sidebar_pal)
         self.sidebar_ui.load_from_xml("data/sidebar_sov.xml")
         self.debug_ui=UIManager(self.assets,self.sidebar_pal)
+        self.radar_rect=self.sidebar_ui.root_widgets[0].find_widget('Radar').absolute_rect if self.sidebar_ui.root_widgets else None
 
     def load_placements(self,data,neutral_only=False):
         world=self.game_world
@@ -174,6 +175,11 @@ class EngineCore:
         """Dispatch UI events before world commands, using event coordinates."""
         for event in pygame.event.get():
             pos = getattr(event, "pos", pygame.mouse.get_pos())
+            if self.radar_rect and self.game_state.has_radar and event.type==pygame.MOUSEBUTTONDOWN and event.button==1 and self.radar_rect.collidepoint(pos):
+                r=self.radar_rect;m=self.game_world.map
+                c=((pos[0]-r.x)*m.cols//r.width,(pos[1]-r.y)*m.rows//r.height)
+                if m.contains(c): m.center_on(c,(self.screen.get_width()-168,self.screen.get_height()))
+                continue
             sidebar_handled = self.sidebar_ui.handle_event(event, pos)
             debug_handled = self.debug_ui.handle_event(event, pos)
             blocked = (sidebar_handled or debug_handled
@@ -258,6 +264,16 @@ class EngineCore:
         
         self.sidebar_ui.draw(self.screen)
         self.debug_ui.draw(self.screen)
+        if self.radar_rect and self.game_state.has_radar:
+            r=self.radar_rect;world=self.game_world;m=world.map
+            pygame.draw.rect(self.screen,(8,20,14),r)
+            def dot(c,color):
+                x,y=c
+                pygame.draw.rect(self.screen,color,(r.x+int(x*r.width/m.cols),r.y+int(y*r.height/m.rows),max(1,r.width//m.cols),max(1,r.height//m.rows)))
+            for c in (world.visibility.explored if world.visibility else m.tiles): dot(c,(35,65,38))
+            for e in world.units+world.buildings:
+                if world.visibility is None or world.visibility.sees(e):
+                    dot((e.grid_x,e.grid_y),(240,70,60) if world.controllable(e) else (70,160,240))
 
         if self.result!='playing':
             banner=self.font.render(self.result.upper()+' — ESC to exit',True,(255,230,90))
