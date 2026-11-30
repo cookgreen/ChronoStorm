@@ -144,9 +144,11 @@ def combat_step(units, dt, allies=()):
         weapon = next((w for w in available_weapons(u,target) if in_range(w,d)),None)
         if weapon is None:
             continue
-        u.face_target(target)
         if u.cooldown > 1e-9:
             continue
+        u.face_target(target)
+        if u.fire_sequence:
+            u.fire_time = u.fire_sequence.count/u.fire_sequence.fps
         damage = damage_for(weapon,target.armor)
         u.cooldown = weapon.cooldown
         pending.append((target,Shot((u.grid_x,u.grid_y),(target.grid_x,target.grid_y),damage)))
