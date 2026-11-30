@@ -164,16 +164,31 @@ class Unit:
         x, y = self.screen_position(map_system)
         return image.get_rect(midbottom=(x, y + map_system.tile_height // 2))
 
+    def sprite_probe(self):
+        # VoxelSprite uses the same canvas size for every heading/HVA frame.
+        if not self.shp.frames:
+            return None
+        if hasattr(self.shp, 'image'):
+            return self.shp.frames[0]
+        return self.shp.frames[self.current_frame % len(self.shp.frames)]
+
     def hit_test(self, pos, map_system):
-        rect = self.sprite_rect(map_system)
-        return rect is not None and rect.collidepoint(pos)
+        probe = self.sprite_probe()
+        if probe is None:
+            return False
+        x, y = self.screen_position(map_system)
+        # Reject unrelated units before requesting an expensive voxel raster.
+        rect = probe.get_rect(midbottom=(x, y + map_system.tile_height // 2))
+        if not rect.collidepoint(pos):
+            return False
+        return self.sprite_rect(map_system).collidepoint(pos)
 
     def draw(self, surface, map_system):
         if not self.shp.frames:
             return
         x,y=self.screen_position(map_system)
         # Voxel canvases all have the same dimensions. Cull before CPU rasterization.
-        probe=self.shp.frames[0] if hasattr(self.shp,'image') else self.shp.frames[self.current_frame % len(self.shp.frames)]
+        probe=self.sprite_probe()
         bounds=probe.get_rect(midbottom=(x,y+map_system.tile_height//2))
         if not surface.get_rect().colliderect(bounds.inflate(48,32)):
             return

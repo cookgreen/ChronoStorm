@@ -81,8 +81,13 @@ class Building:
         image = self.current_image()
         if rect is None or image is None:
             return False
-        visible = image.get_bounding_rect(min_alpha=1).move(rect.x, rect.y)
-        return visible.collidepoint(pos)
+        if not rect.collidepoint(pos):
+            return False
+        # The bounding rectangle may contain transparent gaps between visible
+        # pixels. Keep the foundation selectable, but test the actual art above it.
+        pixel = image.get_at((int(pos[0] - rect.x), int(pos[1] - rect.y)))
+        key = image.get_colorkey()
+        return pixel.a > 0 and (key is None or pixel[:3] != key[:3])
 
     def _draw_layer(self, surface, track, anchor, elapsed):
         if track.powered_light and not self.house_powered:
