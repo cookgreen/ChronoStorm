@@ -23,6 +23,8 @@ class World:
         self.intelligence = None
 
     def add_unit(self, unit):
+        if hasattr(unit,'owner_art') and unit.owner.casefold() in ('soviet','allied'):
+            unit.shp=unit.owner_art(unit.owner)
         self.units.append(unit)
 
     def add_building(self, building):
@@ -172,6 +174,8 @@ class World:
         self.destroyed_buildings += sum(b.health <= 0 for b in self.buildings)
         self.buildings[:] = [b for b in self.buildings if b.health > 0]
         self.units[:] = [u for u in self.units if u.health > 0]
+        for building in self.buildings:
+            if hasattr(building,'update_art'): building.update_art(dt)
         for unit in self.units:
             if unit.attack_target is not None and unit.attack_target.health <= 0:
                 unit.attack_target = None
