@@ -9,6 +9,9 @@ def main():
     mode.add_argument('--menu', action='store_true', help='Open graphical skirmish setup')
     mode.add_argument('--list-maps',action='store_true',help='List maps from original multiplayer MIX archives')
     mode.add_argument('--map-menu',action='store_true',help='Choose an original multiplayer map graphically')
+    parser.add_argument('--faction',choices=['Soviet','Allied'],default='Soviet')
+    parser.add_argument('--spawn',type=int,help='Original waypoint ID (0..7)')
+    parser.add_argument('--opponents',type=int,default=1,help='Number of CPU opponents (1..7)')
     parser.add_argument('--stock-skirmish',action='store_true',help='Start original-art factions at two map waypoints')
     parser.add_argument('--extended',action='store_true',help='Enable vehicles, transport and fog in skirmish')
     parser.add_argument('--music',help='Optional actual WAV/OGG filename from game assets')
@@ -19,6 +22,7 @@ def main():
     parser.add_argument('--ore',type=int,default=400,help='Ore per deposit in skirmish')
     parser.add_argument('--save-path',default='saves/skirmish.json')
     args = parser.parse_args()
+    setup=None
     if args.list_maps or args.map_menu or (args.menu and args.stock_skirmish):
         from engine.map_catalog import load_catalog
         entries,warnings=load_catalog(args.assets,args.edition)
@@ -30,8 +34,20 @@ def main():
             return
         if not entries: parser.exit(1,'No playable map headers found in multiplayer MIX archives.\\n')
         from game.map_menu import choose_map
-        args.map_path=choose_map(entries,args.edition,warnings)
-        if args.map_path is None: return
+        from game.world.stock_setup import StockSetup
+        from engine.asset_manager import AssetManager
+        from engine.resource_layout import mount_install
+        try:
+            initial=StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty)
+        except ValueError as exc: parser.error(str(exc))
+        assets=AssetManager()
+        try:
+            mount_install(assets,args.assets,args.edition)
+            selection=choose_map(entries,args.edition,warnings,assets.read_map_reference,initial)
+        finally: assets.close()
+        if selection is None: return
+        args.map_path=selection.reference
+        setup=selection.setup
         args.stock_skirmish=True
         args.menu=False
     if args.menu:
@@ -48,8 +64,12 @@ def main():
     else:
         from engine.core import EngineCore
         print("Initializing ChronoStorm Engine...")
+        from game.world.stock_setup import StockSetup
+        try:
+            setup=setup or StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty)
+        except ValueError as exc: parser.error(str(exc))
         engine = EngineCore(map_path=args.map_path,edition=args.edition,asset_dir=args.assets,
-            stock_skirmish=args.stock_skirmish,credits=args.credits,attack_size={'easy':8,'normal':5,'hard':3}[args.difficulty],music=args.music)
+            stock_skirmish=args.stock_skirmish,credits=args.credits,attack_size={'easy':8,'normal':5,'hard':3}[args.difficulty],music=args.music,setup=setup)
         engine.run()
 
 
