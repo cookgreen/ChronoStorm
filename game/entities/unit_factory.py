@@ -1,6 +1,7 @@
 """Instantiate supported SHP infantry, sharing decoded sprite surfaces."""
 from game.entities.unit import Unit
 from parsers.shp_parser import ShpParser
+from game.entities.voxel_sprite import sprite_from_voxel
 
 
 class UnitFactory:
@@ -12,8 +13,17 @@ class UnitFactory:
 
     def create(self, identifier, x, y):
         spec = self.registry.get(identifier)
-        if spec.category != 'infantry' or spec.voxel:
-            raise NotImplementedError(f'{identifier}: only SHP infantry supported')
+        if spec.category not in ('infantry','vehicle'):
+            raise NotImplementedError(f'{identifier}: unsupported mobile category')
+        if spec.voxel:
+            key = spec.image.lower().removesuffix('.vxl')
+            if key+'.vxl' not in self.sprites:
+                vxl = self.assets.get_file(key+'.vxl')
+                hva = self.assets.get_file(key+'.hva')
+                if not vxl or not hva:
+                    raise FileNotFoundError(key+'.vxl/.hva')
+                self.sprites[key+'.vxl'] = sprite_from_voxel(vxl,hva,self.palette)
+            return Unit(self.sprites[key+'.vxl'],x,y,speed=max(.1,spec.speed/2),unit_type=spec)
         key = spec.image.lower()
         filename = key if key.endswith('.shp') else key + '.shp'
         if filename not in self.sprites:
