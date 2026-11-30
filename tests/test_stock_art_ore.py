@@ -5,14 +5,14 @@ from game.world.stock_art import StockArt
 
 
 class StockOreDetectionTests(unittest.TestCase):
-    def test_gem_overlay_becomes_mineable_ore(self):
-        rules = IniParser(data='[OverlayTypes]\n1=GEM01\n[GEM01]\nGem=yes\n')
+    def test_gem_rule_flag_becomes_mineable_ore(self):
+        rules = IniParser(data='[OverlayTypes]\n1=ORE01\n[ORE01]\nGem=yes\n')
         registry = SimpleNamespace(
             rules=rules,
             art=SimpleNamespace(section=lambda name: {})
         )
         stock = StockArt(SimpleNamespace(), registry, [], 'tem')
-        stock.sprite = lambda identifier: [object()]
+        stock.sprite = lambda identifier: [object(), object(), object()]
         data = SimpleNamespace(
             overlays={(4, 7): 0},
             overlay_frames={(4, 7): 2},
