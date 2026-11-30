@@ -10,6 +10,9 @@ class Button(Widget):
         self.shp_frames = shp_frames # 引入 SHP 动画帧数组
         self.font = pygame.font.SysFont("arial", 16)
         self.on_click = None
+        self.icon = None
+        self.disabled = False
+        self.progress = 0
 
     def handle_event(self, event, mouse_pos):
         if not self.is_visible: return False
@@ -22,7 +25,7 @@ class Button(Widget):
                 return True
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 if self.is_pressed:
-                    if self.on_click: self.on_click()
+                    if self.on_click and not self.disabled: self.on_click()
                 self.is_pressed = False
                 return True
         else:
@@ -33,7 +36,16 @@ class Button(Widget):
     def draw(self, surface):
         if not self.is_visible: return
         
-        if self.shp_frames and len(self.shp_frames) > 0:
+        if self.icon is not None:
+            rect=self.absolute_rect
+            img=pygame.transform.scale(self.icon,rect.size)
+            surface.blit(img,rect)
+            if self.disabled:
+                shade=pygame.Surface(rect.size,pygame.SRCALPHA);shade.fill((0,0,0,115));surface.blit(shade,rect)
+            if self.progress:
+                pygame.draw.rect(surface,(80,230,100),(rect.x,rect.bottom-4,int(rect.width*self.progress),4))
+            pygame.draw.rect(surface,(220,220,220) if self.is_hovered else (90,90,90),rect,1)
+        elif self.shp_frames and len(self.shp_frames) > 0:
             frame_idx = 0
             if self.is_pressed and len(self.shp_frames) > 2:
                 frame_idx = 2 # 按下态
@@ -49,6 +61,8 @@ class Button(Widget):
             pygame.draw.rect(surface, (200, 200, 200), self.absolute_rect, 1)
             if self.text:
                 text_surf = self.font.render(self.text, True, (255, 255, 255))
+                if text_surf.get_width()>self.absolute_rect.width-4:
+                    text_surf=pygame.transform.smoothscale(text_surf,(max(1,self.absolute_rect.width-4),text_surf.get_height()))
                 surface.blit(text_surf, text_surf.get_rect(center=self.absolute_rect.center))
         
         super().draw(surface)
