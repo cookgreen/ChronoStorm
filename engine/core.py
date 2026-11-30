@@ -49,6 +49,8 @@ class EngineCore:
         self.perf_samples=0
         self.perf_update=0.0
         self.perf_draw=0.0
+        self.perf_detail={}
+        self.detail_text=''
         self.perf_start=perf_counter()
         self.drag_start=None
         self.drag_additive=False
@@ -257,10 +259,16 @@ class EngineCore:
                 self.game_world.map.pan(dx,dy,(max(1,self.screen.get_width()-168),self.screen.get_height()))
         if self.result=='playing':
             self.game_world.update(mouse_pos,is_ui_hovered,min(dt,.1))
+            for key,value in self.game_world.timings.items():
+                self.perf_detail[key]=self.perf_detail.get(key,0)+value
+            t=perf_counter()
             self.game_state.update(min(dt,.1))
+            self.perf_detail['Eco']=self.perf_detail.get('Eco',0)+(perf_counter()-t)*1000
+            t=perf_counter()
             if self.ai:
                 for ai in self.ai: ai.update(min(dt,.1))
                 self.result=elimination(self.game_world,self.game_world.player_owner,self.opponents)
+            self.perf_detail['AI']=self.perf_detail.get('AI',0)+(perf_counter()-t)*1000
         self.sidebar_ui.update(dt, self.game_state)
         self.debug_ui.update(dt, self.game_state)
 
@@ -289,6 +297,7 @@ class EngineCore:
         power = self.font.render(f'Power: {state.player.power_output}/{state.player.power_drain} | Ore: {sum(state.ore.values())} | {state.message}', True, (220,220,220))
         self.screen.blit(power,(10,32))
         self.screen.blit(self.font.render(self.perf_text,True,(170,220,170)),(10,54))
+        self.screen.blit(self.font.render(self.detail_text,True,(170,220,170)),(10,76))
         
         self.sidebar_ui.draw(self.screen)
         self.debug_ui.draw(self.screen)
@@ -326,6 +335,8 @@ class EngineCore:
             if elapsed>=1:
                 n=self.perf_samples
                 self.perf_text=f'FPS: {n/elapsed:.1f} | Update: {1000*self.perf_update/n:.1f} ms | Draw: {1000*self.perf_draw/n:.1f} ms'
+                self.detail_text=' | '.join(f'{k}: {self.perf_detail.get(k,0)/n:.1f} ms' for k in ('Move','Fog','Combat','Eco','AI'))
+                self.perf_detail.clear()
                 self.perf_samples=0
                 self.perf_update=self.perf_draw=0.0
                 self.perf_start=end
