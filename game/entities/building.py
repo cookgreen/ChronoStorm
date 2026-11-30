@@ -5,6 +5,9 @@ class Building:
         self.shp = shp_parser
         self.owner = 'Neutral'
         self.build_spec = None
+        self.max_health = 400
+        self.health = self.max_health
+        self.armor = 'wood'
         self.grid_x = grid_x
         self.grid_y = grid_y
         self.width_tiles = width_tiles
@@ -12,6 +15,17 @@ class Building:
         self.current_frame = 0  # 默认第 0 帧是完好状态的静态建筑
         self.pixel_offset_x = 0
         self.pixel_offset_y = 0
+
+    def hit_test(self, pos, map_system):
+        cell = map_system.screen_to_grid(*pos)
+        if self.grid_x <= cell[0] < self.grid_x+self.width_tiles and self.grid_y <= cell[1] < self.grid_y+self.height_tiles:
+            return True
+        if self.shp is None or not self.shp.frames:
+            return False
+        sx,sy = map_system.grid_to_screen(self.grid_x,self.grid_y)
+        rect = self.shp.frames[self.current_frame].get_rect(midbottom=(
+            sx+self.pixel_offset_x,sy+self.pixel_offset_y+self.height_tiles*map_system.tile_height//2))
+        return rect.collidepoint(pos)
 
     def draw(self, surface, map_system):
         if self.shp is None or not self.shp.frames:
