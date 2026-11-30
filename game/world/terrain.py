@@ -3,6 +3,7 @@ import pygame
 from parsers.ini_parser import IniParser
 from parsers.pal_parser import PalParser
 from parsers.tmp_parser import TmpParser, diamond_rows
+from parsers.map_parser import terrain_reference
 
 THEATERS = {
     'TEMPERATE': ('temperat.ini', 'tem', 'isotem.pal'),
@@ -59,6 +60,7 @@ class TerrainAtlas:
             print(f'Theater resources unavailable: {exc}; using diagnostic terrain')
 
     def cell(self, index, sub):
+        index, sub = terrain_reference(index, sub)
         if not self.palette or not 0 <= index < len(self.names):
             if self.strict: raise ValueError(f'Unknown terrain tile index {index}')
             return None
@@ -77,6 +79,7 @@ class TerrainAtlas:
         return cell
 
     def images(self, index, sub):
+        index, sub = terrain_reference(index, sub)
         key = index, sub
         if key in self.surfaces:
             return self.surfaces[key]
