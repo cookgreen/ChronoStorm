@@ -44,8 +44,9 @@ class SkirmishAI:
         units = [u for u in self.world.units if u.health > 0 and u.owner.casefold()==h.name.casefold()]
         enemies = [e for e in self.world.units+self.world.buildings if e.health>0
                    and hostile(SimpleNamespace(owner=h.name),e,self.world.allies)]
-        if not enemies:
-            return
+        intel=getattr(self.world,'intelligence',None)
+        if intel is not None:
+            enemies=[e for e in enemies if intel.sees(h.name,e)]
         ready = h.ready_building()
         if ready:
             own = set().union(*(footprint((b.grid_x,b.grid_y),b.build_spec.foundation) for b in h.buildings))
@@ -82,6 +83,13 @@ class SkirmishAI:
             pool = threats or (enemies if self.raid_started else [])
             targets = [e for e in pool if available_weapons(u,e)]
             if not targets:
+                if intel is not None and self.raid_started and not u.movement.path:
+                    explored=intel.for_owner(h.name).explored
+                    choices=[c for c in ((x,y) for x in range(self.world.map.cols) for y in range(self.world.map.rows))
+                             if c not in explored and self.world.map.contains(c)]
+                    blocked=self.world.blocked_cells(u)|self.world.occupied_by_others(u)
+                    for c in sorted(choices,key=lambda c:(abs(c[0]-u.grid_x)+abs(c[1]-u.grid_y),c))[:24]:
+                        if u.move_to(c,self.world.map,blocked): break
                 continue
             if u.attack_target in targets and u.attack_target.health > 0:
                 continue
