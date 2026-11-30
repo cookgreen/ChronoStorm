@@ -19,12 +19,16 @@ def require(assets, name):
 
 
 def run(args, report):
+    from engine.resource_layout import archive_paths
+    report['archives'] = [p.name for p in archive_paths(args.assets,args.edition)]
+    if not Path(args.map).is_file():
+        raise FileNotFoundError(args.map)
     if not args.interactive:
         os.environ.setdefault('SDL_VIDEODRIVER','dummy')
         os.environ.setdefault('SDL_AUDIODRIVER','dummy')
     import pygame
     from engine.asset_manager import AssetManager
-    from engine.resource_layout import mount_install, archive_paths
+    from engine.resource_layout import mount_install
     from game.entities.type_registry import TypeRegistry
     from game.entities.building_factory import BuildingFactory, catalog
     from game.entities.unit_factory import UnitFactory
@@ -41,7 +45,6 @@ def run(args, report):
     pygame.init()
     surface = pygame.display.set_mode((1280,800))
     assets = AssetManager()
-    report['archives'] = [p.name for p in archive_paths(args.assets,args.edition)]
     mount_install(assets,args.assets,args.edition)
     rules = 'rulesmd.ini' if args.edition=='yr' else 'rules.ini'
     art = 'artmd.ini' if args.edition=='yr' else 'art.ini'
@@ -172,6 +175,7 @@ def run(args, report):
         report['art'].append(dict(type=identifier,format='VXL/HVA' if u.unit_type.voxel else 'SHP',frames=len(u.shp.frames)))
     # Neutralize combat only for this rendering/movement probe. No fake damage.
     for u in world.units: u.weapons=[]
+    world.map.terrain_blocked.update(c for c,_,_,overlay in objects if not overlay)
     world.player_owner='Probe'
     world.map.center_on(start,surface.get_size())
 
@@ -250,8 +254,14 @@ def main():
     try:
         run(args,report)
     except Exception as exc:
+        report['status']='failed'
+        (out/'stock-probe.png').unlink(missing_ok=True)
+        report.pop('screenshot',None)
         report['error']=f'{type(exc).__name__}: {exc}'
     finally:
+        import sys
+        if 'pygame' in sys.modules:
+            sys.modules['pygame'].quit()
         (out/'report.json').write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding='utf-8')
         print(json.dumps(report,indent=2,ensure_ascii=False))
     return 0 if report['status']=='probe_passed' else 1
