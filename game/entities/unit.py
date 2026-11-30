@@ -103,7 +103,7 @@ class Unit:
             self.hull_heading = (self.hull_heading+max(-speed,min(speed,turn)))%32
             if self.attack_target is None:
                 self.turret_heading = self.hull_heading
-            if moving or self.fire_time>0:
+            if moving or self.fire_time>0 or getattr(self,'docking',False):
                 self.voxel_time += max(0,dt)
         self.animation_time = self.animation_time + max(0, dt) if moving else 0.0
         sequence = self.walk_sequence if moving and self.walk_sequence else self.ready_sequence
