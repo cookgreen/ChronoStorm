@@ -156,12 +156,12 @@ class ShpParser:
                         raise ValueError("Truncated RLE-Zero run")
                     run = encoded[pos]
                     pos += 1
-                    line.extend(b"\\x00" * (run or 256))
+                    line.extend(b"\x00" * (run or 256))
                 else:
                     line.append(value)
                 if len(line) > frame_width:
                     raise ValueError("RLE-Zero row exceeds frame width")
             if len(line) < frame_width:
-                line.extend(b"\\x00" * (frame_width - len(line)))
+                line.extend(b"\x00" * (frame_width - len(line)))
             output.extend(line)
         return bytes(output)
