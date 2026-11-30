@@ -51,11 +51,11 @@ class Building:
 
     def anchor_screen(self, map_system):
         """Bottom-most foundation cell is the common anchor for art and hit tests."""
-        base_x, base_y = map_system.grid_to_screen(self.grid_x, self.grid_y)
-        dx = (self.width_tiles - self.height_tiles) * map_system.tile_width // 2
-        dy = (self.width_tiles + self.height_tiles - 2) * map_system.tile_height // 2
-        return (base_x + dx + self.pixel_offset_x,
-                base_y + dy + self.pixel_offset_y)
+        base_x, base_y = map_system.grid_to_screen(
+            self.grid_x + self.width_tiles - 1,
+            self.grid_y + self.height_tiles - 1,
+        )
+        return (base_x + self.pixel_offset_x, base_y + self.pixel_offset_y)
 
     def current_image(self):
         if self.is_constructing and self.buildup_frames:
