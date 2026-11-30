@@ -10,7 +10,7 @@
 
 **ChronoStorm is an independent, open-source reimplementation of the engine behind _Command & Conquer: Red Alert 2_ and _Yuri's Revenge_.** Written from scratch in Python and Pygame, it aims to preserve the classic isometric RTS experience while providing an extensible, data-driven foundation for modding and AI experimentation.
 
-**Current milestone: Stage 10.2 — Rendering & Interaction Restoration (Alpha development).** The engine has progressed from archive parsing and a synthetic test arena to loading an original Red Alert 2 multiplayer map, with a new pass on SHP decoding, building animation, placement geometry, vehicle facing and camera controls.
+**Current milestone: Stage 11.1 — Original-resource skirmish lifecycle (Alpha development).** The engine has progressed from archive parsing and a synthetic test arena to loading an original Red Alert 2 multiplayer map, with a new pass on SHP decoding, building animation, placement geometry, vehicle facing and camera controls.
 
 [Quick start](#quick-start) · [Development status](#development-status) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
@@ -119,7 +119,7 @@ You can also provide a loose `.map`, `.mpr` or `.yrm` file with `--map`.
 | `python main.py --skirmish --extended` | Asset-free gameplay regression scenario |
 | `python -m unittest discover -s tests -v` | Run automated tests |
 
-In the original-resource battle, use left-click / drag to select, right-click to move or attack, arrow keys or screen-edge scrolling to pan, middle-mouse drag to move the camera, Home to focus the base/selection, and the radar to jump the viewport. Use the sidebar to build and produce units. Escape exits.
+In the original-resource battle, use left-click / drag to select, right-click to move or attack, arrow keys or screen-edge scrolling to pan, middle-mouse drag to move the camera, Home to focus the base/selection, and the radar to jump the viewport. Use the sidebar to build and produce units. In stock skirmish, Escape or P pauses; the debrief supports rematch, return to map lobby and exit. In non-skirmish map mode Escape exits.
 
 ## Technical architecture
 
@@ -134,7 +134,7 @@ In the original-resource battle, use left-click / drag to select, right-click to
 
 The engine includes automated checks for format parsing, movement, economy, combat and Pygame integration. The CI benchmarks use synthetic scenarios and do **not** certify retail-asset compatibility.
 
-Further reading: [Stage 10.2 — Rendering & Interaction Restoration](docs/stage10-2-rendering-interaction.md) · [Original-resource restoration](docs/stage10-restoration.md) · [Skirmish lobby](docs/stock-lobby.md) · [Strict asset acceptance](docs/real-asset-acceptance.md) · [Core systems](docs/stage09-core-final.md).
+Further reading: [Stage 11.1 — Skirmish lifecycle](docs/stage11-1-match-lifecycle.md) · [Stage 10.2 — Rendering & Interaction Restoration](docs/stage10-2-rendering-interaction.md) · [Original-resource restoration](docs/stage10-restoration.md) · [Skirmish lobby](docs/stock-lobby.md) · [Strict asset acceptance](docs/real-asset-acceptance.md) · [Core systems](docs/stage09-core-final.md).
 
 ## Roadmap
 

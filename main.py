@@ -1,6 +1,46 @@
 import argparse
 
 
+def stock_lobby(args, initial):
+    from engine.map_catalog import load_catalog
+    from game.map_menu import choose_map
+    from engine.asset_manager import AssetManager
+    from engine.resource_layout import mount_install
+    entries, warnings = load_catalog(args.assets, args.edition)
+    for warning in warnings:
+        print('Warning:', warning)
+    if not entries:
+        print('No playable map headers found in multiplayer MIX archives.')
+        return None
+    assets = AssetManager()
+    try:
+        mount_install(assets, args.assets, args.edition)
+        return choose_map(entries,args.edition,warnings,assets.read_map_reference,initial)
+    finally:
+        assets.close()
+
+
+def run_stock_session(args, setup, engine_factory, lobby=stock_lobby):
+    """Rematches reuse settings; lobby choices replace map and settings."""
+    while True:
+        engine = engine_factory(map_path=args.map_path,edition=args.edition,asset_dir=args.assets,
+            stock_skirmish=args.stock_skirmish,credits=setup.credits,music=args.music,setup=setup)
+        try:
+            action = engine.run()
+        finally:
+            engine.close()
+        if action == 'rematch':
+            continue
+        if action != 'lobby':
+            return
+        selection = lobby(args,setup)
+        if selection is None:
+            return
+        args.map_path = selection.reference
+        setup = selection.setup
+        args.stock_skirmish = True
+
+
 def main():
     parser = argparse.ArgumentParser(description='ChronoStorm Engine')
     mode = parser.add_mutually_exclusive_group()
@@ -68,9 +108,7 @@ def main():
         try:
             setup=setup or StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty)
         except ValueError as exc: parser.error(str(exc))
-        engine = EngineCore(map_path=args.map_path,edition=args.edition,asset_dir=args.assets,
-            stock_skirmish=args.stock_skirmish,credits=args.credits,attack_size={'easy':8,'normal':5,'hard':3}[args.difficulty],music=args.music,setup=setup)
-        engine.run()
+        run_stock_session(args,setup,EngineCore)
 
 
 if __name__ == "__main__":
