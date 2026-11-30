@@ -1,5 +1,6 @@
 import pygame
 from game.world.map import IsometricMap
+from game.world.formation import choose_slot, occupied_cells, segment_clear
 
 class World:
     def __init__(self, rows, cols, tile_shp, offset_x=0, offset_y=100):
@@ -22,29 +23,58 @@ class World:
             for y in range(b.grid_y, b.grid_y + b.height_tiles)
         }
 
-    def select_at(self, pos):
+    def select_at(self, pos, additive=False):
         ordered = sorted(self.units, key=lambda u: u.grid_x + u.grid_y, reverse=True)
         selected = next((u for u in ordered if u.hit_test(pos, self.map)), None)
-        for unit in self.units:
-            unit.selected = unit is selected
+        if not additive:
+            for unit in self.units:
+                unit.selected = unit is selected
+        elif selected is not None:
+            selected.selected = not selected.selected
         return selected
 
-    def move_selected(self, pos):
-        goal = self.map.screen_to_grid(*pos)
-        blocked = self.blocked_cells()
+    def select_rect(self, rect, additive=False):
         for unit in self.units:
-            if unit.selected:
-                return unit.move_to(goal, self.map, blocked)
-        return False
+            hit = rect.collidepoint(unit.screen_position(self.map))
+            unit.selected = hit or (additive and unit.selected)
+
+    def occupied_by_others(self, unit):
+        return set().union(*(occupied_cells(other.movement)
+                             for other in self.units if other is not unit))
+
+    def move_selected(self, pos):
+        target = self.map.screen_to_grid(*pos)
+        if not (0 <= target[0] < self.map.cols and 0 <= target[1] < self.map.rows):
+            return False
+        blocked = self.blocked_cells()
+        selected = [u for u in self.units if u.selected]
+        selected.sort(key=lambda u: ((u.grid_x-target[0])**2 +
+                                     (u.grid_y-target[1])**2))
+        accepted = False
+        for unit in selected:
+            m = unit.movement
+            start = m.path[0] if (m.x, m.y) != m.cell and m.path else m.cell
+            reserved = self.occupied_by_others(unit)
+            reserved.update(other.goal for other in self.units
+                            if other is not unit and other.goal is not None)
+            slot = choose_slot(start, target, self.map.cols, self.map.rows,
+                               blocked, reserved)
+            if slot is not None:
+                accepted = unit.move_to(slot, self.map, blocked) or accepted
+        return accepted
 
     def update(self, mouse_pos, is_ui_hovered, dt=0.0):
+        blocked = self.blocked_cells()
         for unit in self.units:
-            unit.update(dt, self.map)
-        if is_ui_hovered:
-            self.hovered_grid = (-1, -1)
-        else:
-            self.hovered_grid = self.map.screen_to_grid(mouse_pos[0], mouse_pos[1])
-            
+            m = unit.movement
+            # Retry a blocked route only from a cell center.
+            if unit.wait_time >= 0.5 and unit.goal is not None and (m.x, m.y) == m.cell:
+                unit.move_to(unit.goal, self.map, blocked | self.occupied_by_others(unit))
+                unit.wait_time = 0.0
+            def can_enter(start, end):
+                return segment_clear(start, end, blocked | self.occupied_by_others(unit))
+            unit.update(dt, self.map, can_enter)
+        self.hovered_grid = (-1, -1) if is_ui_hovered else self.map.screen_to_grid(*mouse_pos)
 
     def draw(self, surface):
         # 1. 画底层绿线网格
