@@ -79,8 +79,8 @@ class ExpandedTests(unittest.TestCase):
         self.tick(100)
         self.assertTrue(any(u.kind=='TANK' for u in self.w.units))
     def test_harvest_requires_delivery(self):
-        u=self.e.create_unit('HARVESTER',2,7);self.w.add_unit(u)
-        self.e.ore={(2,7):200}
+        u=self.e.create_unit('HARVESTER',2,9);self.w.add_unit(u)
+        self.e.ore={(2,9):200}
         old=self.e.player.credits
         self.tick(45)
         self.assertEqual(u.cargo,200)
