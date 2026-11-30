@@ -76,3 +76,24 @@ def nearest_reachable(start, cols, rows, blocked, accepts, *, max_nodes=4096):
                 seen.add(nxt)
                 queue.append(nxt)
     return None
+
+
+def component_labels(cells, blocked):
+    """Static cardinal connectivity; also valid for no-corner-cut diagonals."""
+    from collections import deque
+    remaining=set(cells)-blocked
+    labels={}
+    region=0
+    while remaining:
+        start=remaining.pop()
+        region+=1
+        labels[start]=region
+        queue=deque([start])
+        while queue:
+            x,y=queue.popleft()
+            for nxt in ((x+1,y),(x-1,y),(x,y+1),(x,y-1)):
+                if nxt in remaining:
+                    remaining.remove(nxt)
+                    labels[nxt]=region
+                    queue.append(nxt)
+    return labels
