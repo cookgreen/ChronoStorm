@@ -52,7 +52,7 @@ class AnimatedPanel(Widget):
         
         if self.frames:
             img = self.frames[self.current_frame]
-            scaled_img = pygame.transform.scale(img, (self.absolute_rect.width, self.absolute_rect.height))
+            scaled_img = self.scaled_image(img)
             surface.blit(scaled_img, self.absolute_rect.topleft)
             
         if self.current_frame == len(self.frames) - 1 and self.minimap_surface:
