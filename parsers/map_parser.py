@@ -6,6 +6,12 @@ from parsers.ini_parser import IniParser
 from parsers.map_pack import decode_pack, lzo_decode, lcw_decode
 
 RECORD = struct.Struct('<HHIBBB')
+CLEAR_TILE_SENTINEL = 0xffff
+
+
+def terrain_reference(index, subtile):
+    """Westwood's no-tile marker resolves to the actual theater clear TMP."""
+    return (0, 0) if index == CLEAR_TILE_SENTINEL else (index, subtile)
 
 
 @dataclass(frozen=True)
@@ -46,7 +52,9 @@ class MapData:
             raise ValueError('Incomplete IsoMapPack5 record')
         self.tiles = {}
         for values in RECORD.iter_unpack(raw):
-            tile = Tile(*values)
+            x, y, index, subtile, height, ice = values
+            index, subtile = terrain_reference(index, subtile)
+            tile = Tile(x, y, index, subtile, height, ice)
             if tile.x >= 512 or tile.y >= 512:
                 raise ValueError('Cell outside supported 512x512 coordinate space')
             self.tiles[tile.x, tile.y] = tile
