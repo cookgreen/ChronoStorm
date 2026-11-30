@@ -19,8 +19,9 @@ class ShpParser:
     MAX_DIMENSION = 4096
     MAX_FRAMES = 4096
 
-    def __init__(self, data_bytes, pal_colors, *, allow_rle_tail_pixel=False):
+    def __init__(self, data_bytes, pal_colors, *, allow_rle_tail_pixel=False, render=True):
         self.pal_colors = pal_colors
+        self.render = render
         self.allow_rle_tail_pixel = allow_rle_tail_pixel
         self.rle_tail_pixels = 0
         self.frames = []
@@ -97,6 +98,9 @@ class ShpParser:
         self.source_frame_count = count
         self.raw_frames = [row[5] for row in decoded]
         self.has_shadow_frames = self._detect_shadow_half(decoded)
+
+        if not self.render:
+            return
 
         if self.has_shadow_frames:
             visible_count = count // 2
