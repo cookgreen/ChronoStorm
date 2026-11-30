@@ -4,7 +4,9 @@ import pygame
 from game.world.world import World
 from game.world.base_controller import BaseController
 from game.world.skirmish import scenario_specs, match_result, SkirmishAI
-from game.world.combat import demo_weapon
+from game.world.combat import demo_weapon, Weapon, Warhead, Projectile
+from game.world.transport import Transport
+from game.world.visibility import Visibility
 from game.entities.unit import Unit
 from game.entities.building import Building
 from game.world.skirmish_state import MatchSettings, snapshot, save, load, restore
@@ -25,7 +27,7 @@ class PlaceholderFactory:
 def create_match(settings=MatchSettings()):
     world = World(18,18,None,offset_x=550,offset_y=100)
     world.player_owner = 'Player'
-    specs = scenario_specs()
+    specs = scenario_specs(settings.extended)
     factory = PlaceholderFactory(specs)
     sprite = pygame.Surface((20,30),pygame.SRCALPHA)
     pygame.draw.circle(sprite,(220,220,190),(10,5),4)
@@ -35,11 +37,36 @@ def create_match(settings=MatchSettings()):
     pygame.draw.line(sprite,(150,150,145),(13,22),(15,29),3)
     shp = SimpleNamespace(frames=[sprite]*8)
 
+    vehicle_sprites = {}
+    for kind,color in [('TANK',(105,135,110)),('HARVESTER',(210,165,65))]:
+        frames=[]
+        for direction in range(8):
+            body=pygame.Surface((38,38),pygame.SRCALPHA)
+            pygame.draw.rect(body,(40,45,43),(7,4,24,30),border_radius=4)
+            pygame.draw.rect(body,color,(11,5,16,28),border_radius=3)
+            if kind=='TANK':
+                pygame.draw.circle(body,(150,160,140),(19,17),7)
+                pygame.draw.line(body,(170,180,160),(19,17),(19,2),4)
+            else:
+                pygame.draw.rect(body,(95,80,50),(13,7,12,12))
+            frames.append(pygame.transform.rotate(body,45*direction))
+        vehicle_sprites[kind]=SimpleNamespace(frames=frames)
+
     def create_unit(identifier,x,y):
-        if identifier.casefold()!='rifle':
+        kind=identifier.upper()
+        if kind=='RIFLE':
+            u=Unit(shp,x,y)
+            u.weapons.append(demo_weapon())
+        elif settings.extended and kind in vehicle_sprites:
+            u=Unit(vehicle_sprites[kind],x,y,speed=1.8 if kind=='TANK' else 2.4)
+            u.health=u.max_health=260 if kind=='TANK' else 220
+            u.armor='heavy'
+            if kind=='TANK':
+                u.weapons.append(Weapon('DemoCannon',40,5,1.2,Warhead('DemoShell'),Projectile('Demo')))
+        else:
             raise KeyError(identifier)
-        u = Unit(shp,x,y)
-        u.weapons.append(demo_weapon())
+        u.kind=kind
+        u.cargo=0
         return u
 
     for owner,base,positions in [('Player',(2,2),[(5,2),(5,3),(4,5)]),
@@ -53,6 +80,10 @@ def create_match(settings=MatchSettings()):
     economy.house('Computer').credits = settings.credits
     economy.ore = {cell:settings.ore_per_cell for cell in [(1,7),(2,7),(3,7),(4,7),(5,7),
                                        (12,10),(13,10),(14,10),(15,10),(16,10)] if settings.ore_per_cell > 0}
+    if settings.extended:
+        economy.transport=Transport(economy)
+        world.visibility=Visibility()
+        world.visibility.update(world,world.player_owner)
     return world,economy
 
 
@@ -71,8 +102,8 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
     panel = pygame.Rect(1100,0,180,800)
     options = [('Power', 'POWER'),('Barracks','BARRACKS'),('Refinery','REFINERY'),
                ('Infantry','RIFLE'),('Place','place'),('Cancel building','cancel_build'),
-               ('Cancel infantry','cancel_unit')]
-    buttons = [(pygame.Rect(1108,190+i*48,164,42),label,action)
+               ('Cancel infantry','cancel_unit'),('Vehicle factory','FACTORY'),('Tank','TANK'),('Harvester','HARVESTER'),('Cancel vehicle','cancel_vehicle')]
+    buttons = [(pygame.Rect(1108,166+i*33,164,30),label,action)
                for i,(label,action) in enumerate(options)]
 
     def label(text,pos,color=(225,225,225),style=font):
@@ -123,6 +154,8 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
                                 economy.cancel('building')
                             elif action=='cancel_unit':
                                 economy.cancel('infantry')
+                            elif action=='cancel_vehicle':
+                                economy.cancel('vehicle')
                             else:
                                 economy.enqueue(action)
                 elif event.button==1:
@@ -160,9 +193,13 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
         screen.fill((23,34,28))
         world.draw(screen)
         for cell in economy.ore:
+            if world.visibility is not None and cell not in world.visibility.visible:
+                continue
             sx,sy=world.map.grid_to_screen(*cell)
             pygame.draw.circle(screen,(220,185,60),(int(sx),int(sy)),5)
         for b in world.buildings:
+            if world.visibility is not None and b.owner!='Player' and not world.visibility.sees(b):
+                continue
             sx,sy=world.map.grid_to_screen(b.grid_x,b.grid_y)
             label(b.build_spec.id,(int(sx)-20,int(sy)-42),
                   (75,180,255) if b.owner=='Player' else (245,95,95))
@@ -183,16 +220,28 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
         label(f'Credits: {h.credits}',(1110,48))
         label(f'Power: {h.power_output}/{h.power_drain}',(1110,76))
         label(f'Units: {sum(u.owner==h.name for u in world.units)}',(1110,104))
-        label(f'Ore: {sum(economy.ore.values())}',(1110,132))
+        cargo=sum(getattr(u,'cargo',0) for u in world.units if u.owner=='Player')
+        label(f'Cargo: {cargo}' if settings.extended else f'Ore: {sum(economy.ore.values())}',(1110,132))
         for rect,title,action in buttons:
             pygame.draw.rect(screen,(70,80,90),rect,border_radius=4)
             spec=economy.specs.get(action.casefold())
             if spec:
                 title+=f' {spec.cost}'
             label(title,(rect.x+8,rect.y+10))
-        for i,category in enumerate(('building','infantry')):
+        for i,category in enumerate(('building','infantry','vehicle')):
             q=h.queues[category]
-            label(f'{category}: {int(q[0].progress*100)}%' if q else category+': idle',(1110,550+i*28))
+            label(f'{category}: {int(q[0].progress*100)}%' if q else category+': idle',(1110,535+i*23))
+        if settings.extended:
+            radar=pygame.Rect(1110,620,144,144)
+            pygame.draw.rect(screen,(13,19,17),radar)
+            for x,y in world.visibility.explored:
+                pygame.draw.rect(screen,(54,78,55) if (x,y) in world.visibility.visible else (30,40,33),
+                                 (radar.x+8*x,radar.y+8*y,8,8))
+            for entity in world.units+world.buildings:
+                if entity.owner=='Player' or world.visibility.sees(entity):
+                    x,y=round(entity.grid_x),round(entity.grid_y)
+                    pygame.draw.rect(screen,(65,180,255) if entity.owner=='Player' else (235,75,75),
+                                     (radar.x+8*x+2,radar.y+8*y+2,4,4))
         label(economy.message,(12,760))
         label('Left drag: select | Right click: move/attack | F5 save | F9 load | Esc quit',(12,12))
         if result!='playing':
