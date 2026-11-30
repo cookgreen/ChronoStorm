@@ -17,11 +17,13 @@ def summarize(data):
         for b in data['buildings']:
             if b['owner']==owner and b['health']>0:
                 kind = b['type']
-                if kind not in ('YARD','POWER','BARRACKS','REFINERY'):
+                if kind not in ('YARD','POWER','BARRACKS','REFINERY','FACTORY'):
                     raise ValueError('Unknown building type')
                 buildings[kind] = buildings.get(kind,0)+1
         h = data['houses'][owner.casefold()]
-        sides[owner] = dict(credits=int(h['credits']),infantry=len(units),
+        sides[owner] = dict(credits=int(h['credits']),infantry=sum(u.get('kind','RIFLE')=='RIFLE' for u in units),
+                            tanks=sum(u.get('kind')=='TANK' for u in units),
+                            harvesters=sum(u.get('kind')=='HARVESTER' for u in units),
                             buildings=buildings,queued=sum(len(q) for q in h['queues'].values()))
     return dict(sides=sides,remaining_ore=sum(int(row[2]) for row in data['ore']))
 
