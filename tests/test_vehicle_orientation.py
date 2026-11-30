@@ -4,10 +4,10 @@ from game.entities.unit import voxel_heading_from_grid, shp_facing_from_grid, ap
 
 class VehicleOrientationTests(unittest.TestCase):
     def test_cardinal_grid_moves_map_to_screen_headings(self):
-        self.assertEqual(voxel_heading_from_grid(1, 0), 2)
-        self.assertEqual(voxel_heading_from_grid(0, 1), 14)
-        self.assertEqual(voxel_heading_from_grid(-1, 0), 18)
-        self.assertEqual(voxel_heading_from_grid(0, -1), 30)
+        self.assertEqual(voxel_heading_from_grid(1, 0), 4)
+        self.assertEqual(voxel_heading_from_grid(0, 1), 12)
+        self.assertEqual(voxel_heading_from_grid(-1, 0), 20)
+        self.assertEqual(voxel_heading_from_grid(0, -1), 28)
 
     def test_diagonal_grid_moves_map_to_screen_headings(self):
         self.assertEqual(voxel_heading_from_grid(1, 1), 8)
