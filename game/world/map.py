@@ -17,11 +17,13 @@ class IsometricMap:
         self.land_types = {}
         self.static_blocked = set()
         self.heights = (0,)
+        self._dim_tiles = {}
 
     def attach_terrain(self, data, atlas):
         self.rows, self.cols = data.rows, data.cols
         self.tiles = {data.normalize(x,y): tile for (x,y), tile in data.tiles.items()}
         self.atlas = atlas
+        self._dim_tiles.clear()
         self.heights = tuple(sorted({tile.height for tile in self.tiles.values()}))
         self.draw_order = sorted(self.tiles, key=lambda c: (sum(c), c[0]))
         self.terrain_blocked = {(x,y) for x in range(self.cols) for y in range(self.rows)
@@ -111,13 +113,19 @@ class IsometricMap:
         sx,sy = self.grid_to_screen(*cell)
         self.pan(viewport[0]/2-sx,viewport[1]/2-sy,viewport)
 
-    def draw_terrain(self, surface):
+    def draw_terrain(self, surface, visibility=None):
         viewport = surface.get_rect()
         if self.tiles is None:
             cells = ((x,y) for x in range(self.cols) for y in range(self.rows))
         else:
             cells = self.draw_order
         for x,y in cells:
+            cell=(x,y)
+            # Never draw either base or extension of an unexplored retail tile.
+            # A later diamond mask cannot cover a cliff's full image rectangle.
+            if visibility is not None and cell not in visibility.explored and cell not in visibility.visible:
+                continue
+            dim=visibility is not None and cell not in visibility.visible
             sx,sy = self.grid_to_screen(x,y)
             if self.tiles is not None:
                 tile = self.tiles[x,y]
@@ -126,6 +134,16 @@ class IsometricMap:
                 images = self.atlas.images(tile.index,tile.subtile)
                 if images:
                     base,extra,offset = images
+                    if dim:
+                        key=(tile.index,tile.subtile)
+                        if key not in self._dim_tiles:
+                            def shade(image):
+                                if image is None: return None
+                                image=image.copy()
+                                image.fill((72,72,72),special_flags=pygame.BLEND_RGB_MULT)
+                                return image
+                            self._dim_tiles[key]=(shade(base),shade(extra),offset)
+                        base,extra,offset=self._dim_tiles[key]
                     rect = base.get_rect(center=(sx,sy))
                     if viewport.colliderect(rect):
                         surface.blit(base,rect)
@@ -144,4 +162,4 @@ class IsometricMap:
                 pygame.draw.polygon(surface,(75,50,80),points)
                 pygame.draw.polygon(surface,(135,95,145),points,1)
             else:
-                pygame.draw.polygon(surface,(0,100,0),points,1)
+                pygame.draw.polygon(surface,(0,35,0) if dim else (0,100,0),points,1)
