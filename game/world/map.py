@@ -20,6 +20,7 @@ class IsometricMap:
         self._dim_tiles = {}
         self._terrain_cache_key = None
         self._terrain_cache = None
+        self._static_regions = {}
 
     def attach_terrain(self, data, atlas):
         self.rows, self.cols = data.rows, data.cols
@@ -29,6 +30,7 @@ class IsometricMap:
         self._terrain_cache_key = None
         self._terrain_cache = None
         self.land_types.clear()
+        self._static_regions.clear()
         if hasattr(self,'_bounds'): del self._bounds
         self.heights = tuple(sorted({tile.height for tile in self.tiles.values()}))
         self.draw_order = sorted(self.tiles, key=lambda c: (sum(c), c[0]))
@@ -54,6 +56,23 @@ class IsometricMap:
         if speed=='float':
             return ({(x,y) for x in range(self.cols) for y in range(self.rows)}-water)|self.static_blocked
         return (self.terrain_blocked-water)|self.static_blocked
+
+    def static_regions(self,unit):
+        if self.tiles is None: return None
+        from game.world.pathfinding import component_labels
+        from game.world.formation import anchor_blocked
+        speed=getattr(getattr(unit,'unit_type',None),'speed_type','track')
+        speed=speed if speed in ('float','hover','amphibious') else 'ground'
+        size=unit.movement.footprint
+        key=(speed,size)
+        if key not in self._static_regions:
+            blocked=anchor_blocked(self.blocked_for(unit),self.cols,self.rows,size)
+            self._static_regions[key]=component_labels(self.tiles,blocked)
+        return self._static_regions[key]
+
+    def can_reach_static(self,unit,start,goal):
+        regions=self.static_regions(unit)
+        return regions is None or (start in regions and regions[start]==regions.get(goal))
 
     def height_at(self, x, y):
         if self.tiles is None:
