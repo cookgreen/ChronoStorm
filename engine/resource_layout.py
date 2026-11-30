@@ -1,8 +1,8 @@
 """Discover original RA2/YR MIX layers in explicit install directory."""
 from pathlib import Path
 
-BASE_ROOTS=('ra2.mix','language.mix','lang.mix')
-YR_ROOTS=('ra2md.mix','langmd.mix')
+BASE_ROOTS=('ra2.mix','language.mix','lang.mix','theme.mix')
+YR_ROOTS=('ra2md.mix','langmd.mix','thememd.mix')
 NESTED=('cache.mix','conquer.mix','generic.mix','isogen.mix','isosnow.mix','isotemp.mix',
         'isourb.mix','multi.mix','maps01.mix','maps02.mix','load.mix','local.mix','neutral.mix','netural.mix','sidec01.mix',
         'sidec02.mix','sidenc01.mix','sidenc02.mix','sno.mix','snow.mix','tem.mix',
