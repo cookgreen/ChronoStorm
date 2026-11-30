@@ -1,13 +1,19 @@
 import pygame
 import math
 from game.world.movement import GridMovement
+from game.entities.animation import Sequence
 
 
 class Unit:
-    def __init__(self, shp_parser, grid_x, grid_y):
+    def __init__(self, shp_parser, grid_x, grid_y, walk_sequence=None):
         self.shp = shp_parser
         self.movement = GridMovement(grid_x, grid_y)
         self.current_frame = 0
+        self.facing = 0
+        self.walk_sequence = walk_sequence
+        self.animation_time = 0.0
+        self.wait_time = 0.0
+        self.goal = None
         self.selected = False
         self.pixel_offset_x = 0
         self.pixel_offset_y = 0
@@ -21,17 +27,29 @@ class Unit:
         return self.movement.y
 
     def move_to(self, goal, map_system, blocked):
-        return self.movement.order(goal, map_system.cols, map_system.rows, blocked)
+        accepted = self.movement.order(goal, map_system.cols, map_system.rows, blocked)
+        if accepted:
+            self.goal = goal
+            self.wait_time = 0.0
+        return accepted
 
-    def update(self, dt, map_system):
-        self.movement.update(dt)
+    def update(self, dt, map_system, can_enter=None):
+        previous = (self.grid_x, self.grid_y)
+        self.movement.update(dt, can_enter)
+        moving = previous != (self.grid_x, self.grid_y)
+        self.wait_time = self.wait_time + max(0, dt) if self.movement.path and not moving else 0.0
+        if not self.movement.path:
+            self.goal = None
         dx, dy = self.movement.direction
-        if dx or dy:
+        if moving and (dx or dy):
             screen_dx = (dx - dy) * map_system.tile_width / 2
             screen_dy = (dx + dy) * map_system.tile_height / 2
             angle = math.degrees(math.atan2(screen_dy * 2, screen_dx))
             sector = int(((angle + 90) % 360 + 22.5) // 45) % 8
-            self.current_frame = (8 - sector) % 8
+            self.facing = (8 - sector) % 8
+        self.animation_time = self.animation_time + max(0, dt) if moving else 0.0
+        sequence = self.walk_sequence if moving and self.walk_sequence else Sequence()
+        self.current_frame = sequence.frame(self.facing, self.animation_time, len(self.shp.frames))
 
     def screen_position(self, map_system):
         x, y = map_system.grid_to_screen(self.grid_x, self.grid_y)
