@@ -8,6 +8,7 @@ class World:
         self.units = []
         self.buildings = []
         self.hovered_grid = (-1, -1)
+        self.map_markers = []
 
     def add_unit(self, unit):
         self.units.append(unit)
@@ -16,7 +17,7 @@ class World:
         self.buildings.append(building)
 
     def blocked_cells(self):
-        return {
+        return self.map.terrain_blocked | {
             (x, y)
             for b in self.buildings
             for x in range(b.grid_x, b.grid_x + b.width_tiles)
@@ -44,7 +45,7 @@ class World:
 
     def move_selected(self, pos):
         target = self.map.screen_to_grid(*pos)
-        if not (0 <= target[0] < self.map.cols and 0 <= target[1] < self.map.rows):
+        if not self.map.contains(target):
             return False
         blocked = self.blocked_cells()
         selected = [u for u in self.units if u.selected]
@@ -79,8 +80,11 @@ class World:
     def draw(self, surface):
         # 1. 画底层绿线网格
         self.map.draw_terrain(surface)
+        for cell, color in self.map_markers:
+            sx, sy = self.map.grid_to_screen(*cell)
+            pygame.draw.circle(surface, color, (int(sx), int(sy)), 5, 2)
         
-        if 0 <= self.hovered_grid[0] < self.map.cols and 0 <= self.hovered_grid[1] < self.map.rows:
+        if self.map.contains(self.hovered_grid):
             hx, hy = self.hovered_grid
             sx, sy = self.map.grid_to_screen(hx, hy)
             pts = [
