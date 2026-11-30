@@ -68,4 +68,11 @@ class BuildingFactory:
         building = Building(self.sprites[key],x,y,*spec.foundation)
         building.build_spec = spec
         building.owner = owner
+        if self.registry:
+            try:
+                t = self.registry.get(identifier)
+                building.max_health = building.health = t.strength
+                building.armor = t.armor
+            except KeyError:
+                pass
         return building
