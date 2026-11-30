@@ -39,6 +39,7 @@ class House:
     buildings: list = field(default_factory=list)
     queues: dict = field(default_factory=lambda: {'building': deque(), 'infantry': deque(), 'vehicle': deque()})
     mining_time: float = 0.0
+    prerequisite_groups: dict = field(default_factory=dict)
 
     @property
     def power_output(self):
@@ -62,11 +63,11 @@ class House:
         aliases = {'barracks': 'infantrytype', 'factory': 'unittype'}
         for req in spec.prerequisites:
             key = req.casefold()
-            if key in ids:
+            if key in ids or ids.intersection(self.prerequisite_groups.get(key,())):
                 continue
             if key == 'power' and self.power_output > 0:
                 continue
-            if key == 'refinery' and any(b.build_spec.refinery for b in self.buildings):
+            if key in ('refinery','proc') and any(b.build_spec.refinery for b in self.buildings):
                 continue
             if aliases.get(key, key) in tags and key:
                 continue
