@@ -18,6 +18,7 @@ class World:
         self.casualties = 0
         self.destroyed_buildings = 0
         self.visibility = None
+        self.intelligence = None
 
     def add_unit(self, unit):
         self.units.append(unit)
@@ -83,7 +84,7 @@ class World:
         target = unit.attack_target
         if target is None:
             return
-        if target.health <= 0 or not hostile(unit,target,self.allies):
+        if target.health <= 0 or not hostile(unit,target,self.allies) or (self.intelligence is not None and not self.intelligence.sees(unit.owner,target)):
             unit.attack_target = None
             unit.stop()
             return
@@ -147,6 +148,8 @@ class World:
         return accepted
 
     def update(self, mouse_pos, is_ui_hovered, dt=0.0):
+        if self.intelligence is not None:
+            self.intelligence.update(self)
         blocked = self.blocked_cells()
         self.units[:] = [u for u in self.units if u.health > 0]
         for unit in self.units:
@@ -161,7 +164,7 @@ class World:
                 return segment_clear(start, end, anchor_blocked(blocked | self.occupied_by_others(unit),self.map.cols,self.map.rows,unit.movement.footprint))
             unit.update(dt, self.map, can_enter)
         self.shots = [(shot,ttl-dt) for shot,ttl in self.shots if ttl > dt]
-        self.shots.extend((shot,.12) for shot in combat_step(self.units,dt,self.allies,self.buildings))
+        self.shots.extend((shot,.12) for shot in combat_step(self.units,dt,self.allies,self.buildings,self.intelligence.sees if self.intelligence is not None else None))
         dead = [u for u in self.units if u.health <= 0]
         self.casualties += len(dead)
         self.destroyed_buildings += sum(b.health <= 0 for b in self.buildings)
@@ -171,7 +174,9 @@ class World:
             if unit.attack_target is not None and unit.attack_target.health <= 0:
                 unit.attack_target = None
                 unit.stop()
-        if self.visibility is not None:
+        if self.intelligence is not None:
+            self.intelligence.update(self)
+        elif self.visibility is not None:
             self.visibility.update(self,self.player_owner)
         self.hovered_grid = (-1, -1) if is_ui_hovered else self.map.screen_to_grid(*mouse_pos)
 
