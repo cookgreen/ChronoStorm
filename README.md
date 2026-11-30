@@ -10,7 +10,7 @@
 
 **ChronoStorm is an independent, open-source reimplementation of the engine behind _Command & Conquer: Red Alert 2_ and _Yuri's Revenge_.** Written from scratch in Python and Pygame, it aims to preserve the classic isometric RTS experience while providing an extensible, data-driven foundation for modding and AI experimentation.
 
-**Current milestone: Stage 10 — original-resource skirmish restoration (Alpha development).** The engine has progressed from archive parsing and a synthetic test arena to loading and entering an original Red Alert 2 multiplayer map on Windows.
+**Current milestone: Stage 10.2 — Rendering & Interaction Restoration (Alpha development).** The engine has progressed from archive parsing and a synthetic test arena to loading an original Red Alert 2 multiplayer map, with a new pass on SHP decoding, building animation, placement geometry, vehicle facing and camera controls.
 
 [Quick start](#quick-start) · [Development status](#development-status) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
@@ -30,7 +30,20 @@
 - Discovered **97 multiplayer map records** from the user's `multi.mix`, including localized Traditional Chinese names, map dimensions, theaters and player limits. Different game-mode variants may share a map layout.
 - Fixed the clear-tile sentinel in IsoMapPack5 and corrected internal OverlayTypes indexing; a subsequent Windows screenshot confirmed entry into an original map.
 - Displayed real terrain, construction-yard and power-plant artwork, sidebar graphics, shroud and construction progress. Power showed **150/0** in that run.
-- Added performance improvements for terrain-layer caching, visibility, AI path selection, footprint collision, off-screen voxel rendering and UI image scaling. FPS, update time and draw time are now exposed for local profiling; measured improvements are not yet confirmed.
+- Added performance improvements for terrain-layer caching, visibility, AI path selection, footprint collision, off-screen voxel rendering and UI image scaling. FPS, update time and draw time are exposed for local profiling.
+
+**30 November 2026 — Stage 10.2 rendering and interaction restoration**
+
+- Corrected TS/RA2 SHP frame flags: transparency (`0x02`) is separate from RLE-Zero (`0x04`); added bounded per-row RLE decoding and palette-index transparency handling.
+- Added heuristic pairing of second-half SHP shadow frames with their corresponding color frames.
+- Added Art.ini animation tracks with `Start`, `End`, `LoopStart`, `LoopEnd`, `LoopCount` and frame-per-minute `Rate` timing, plus active-animation power and Z-order handling.
+- Added construction `Buildup` SHP loading and a timed construction state. Newly placed buildings stay offline until their buildup completes; buildings without available buildup art still complete immediately.
+- Unified building render/hit-test anchors with the foundation footprint, added tinted placement ghosts and adjusted depth sorting/health-bar placement.
+- Added continuous grid-to-screen direction conversion for VXL vehicles, a 32-heading hull/turret target and corrected isometric eight-way SHP facing.
+- Added camera edge scrolling, middle-mouse drag, arrow-key panning, Home-to-base/selection and a minimap viewport outline.
+- Added regression tests for SHP flags/RLE/shadows, animation timing, buildup state, building geometry, camera projection and vehicle headings. CI passes on Python 3.11 and 3.12.
+
+The Stage 10.2 changes are covered by synthetic fixtures and CI. They still require acceptance with the user's installed RA2/YR assets: animation alignment, the VXL model's authored forward-axis offset, exact building Z/Y sorting and the visual placement of every theater-specific structure remain subject to in-game calibration.
 
 The project is an **Alpha work in progress**, not a retail-compatible release. Windows startup and the map catalog have been exercised with original resources; the entire map catalog, every art format, a complete retail-resource match and Yuri's Revenge fidelity still need systematic acceptance.
 
@@ -41,13 +54,13 @@ The project is an **Alpha work in progress**, not a retail-compatible release. W
 | Asset archives | MIX indexing, encrypted archives, nested resource layers, RA2/YR selection | RA2 installation tested on Windows |
 | Map browser | `multi.mix` / `multimd.mix`, PKT metadata, CSF names, search, embedded PreviewPack | 97 RA2 records confirmed; preview and YR coverage pending |
 | Terrain | IsoMapPack5, LZO/LCW, TMP tiles, height, overlay and terrain-object artwork | Original RA2 map entered; rendering fidelity and coverage incomplete |
-| Sprite rendering | SHP, PAL, faction remap, optional ActiveAnim layers | Original buildings and infantry displayed; exact animation/remap pending |
-| Vehicles | VXL/HVA body, turret and barrel, 32-direction rendering, CPU depth and approximate lighting | Implemented; original-model fidelity and performance pending |
+| Sprite rendering | SHP flags/transparency/RLE-Zero, paired shadow frames, PAL/remap, Art.ini ActiveAnim loops and power flags | Synthetic format/animation CI; original-resource visual acceptance pending |
+| Vehicles | VXL/HVA body, turret and barrel, 32-way heading from grid movement, CPU depth and approximate lighting | Direction math covered by CI; model forward-axis calibration pending |
 | Movement and combat | Selection, formations, A*, footprints, turning, weapons and armor | Automated prototype tests; retail behavior pending |
 | Economy and production | Power, credits, prerequisites, production queues, finite ore and harvester delivery | Construction queue/power visible on Windows; full retail economy pending |
 | Skirmish | Configurable factions, waypoints, credits, difficulty, up to seven CPU opponents, elimination | Synthetic matches tested; retail multi-house match pending |
 | Intelligence and radar | Per-house shroud, terrain-height occlusion, cloak detection, power-gated radar | Basic shroud visible; exact retail behavior pending |
-| Interface | Original sidebar, Cameo loading, build progress, map lobby | Sidebar displayed; icon layout and recent fixes need retesting |
+| Interface | Original sidebar/Cameos, construction ghosts, edge-scroll/middle-drag camera, Home focus, minimap viewport | Camera and placement math covered by CI; Windows interaction acceptance pending |
 | Audio | Optional existing WAV/OGG playback | Original BAG/IDX banks not implemented |
 | Save / load | Versioned JSON checkpoints in the asset-free skirmish | Prototype tests; retail-map saves not implemented |
 | AI adviser | Offline strategy advice; optional read-only LLM endpoint | Prototype and mock-provider tests; no autonomous LLM opponent |
@@ -106,7 +119,7 @@ You can also provide a loose `.map`, `.mpr` or `.yrm` file with `--map`.
 | `python main.py --skirmish --extended` | Asset-free gameplay regression scenario |
 | `python -m unittest discover -s tests -v` | Run automated tests |
 
-In the original-resource battle, use left-click / drag to select, right-click to move or attack, arrow keys to pan, and the sidebar to build and produce units. Escape exits.
+In the original-resource battle, use left-click / drag to select, right-click to move or attack, arrow keys or screen-edge scrolling to pan, middle-mouse drag to move the camera, Home to focus the base/selection, and the radar to jump the viewport. Use the sidebar to build and produce units. Escape exits.
 
 ## Technical architecture
 
@@ -121,7 +134,7 @@ In the original-resource battle, use left-click / drag to select, right-click to
 
 The engine includes automated checks for format parsing, movement, economy, combat and Pygame integration. The CI benchmarks use synthetic scenarios and do **not** certify retail-asset compatibility.
 
-Further reading: [Original-resource restoration](docs/stage10-restoration.md) · [Skirmish lobby](docs/stock-lobby.md) · [Strict asset acceptance](docs/real-asset-acceptance.md) · [Core systems](docs/stage09-core-final.md).
+Further reading: [Stage 10.2 — Rendering & Interaction Restoration](docs/stage10-2-rendering-interaction.md) · [Original-resource restoration](docs/stage10-restoration.md) · [Skirmish lobby](docs/stock-lobby.md) · [Strict asset acceptance](docs/real-asset-acceptance.md) · [Core systems](docs/stage09-core-final.md).
 
 ## Roadmap
 
