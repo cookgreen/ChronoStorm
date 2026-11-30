@@ -41,6 +41,7 @@ def run(args, report):
     from parsers.pal_parser import PalParser
     from parsers.shp_parser import ShpParser
     from parsers.ini_parser import IniParser
+    from parsers.overlay_types import overlay_ids, overlay_identifier
 
     pygame.init()
     surface = pygame.display.set_mode((1280,800))
@@ -101,11 +102,11 @@ def run(args, report):
         cell=data.normalize(*raw_cell)
         objects.append((cell,frames[frame],identifier,overlay))
 
-    overlay_types=registry.rules.section('OverlayTypes')
+    overlay_types=overlay_ids(registry.rules)
     for cell,index in data.overlays.items():
         if index==255:
             continue
-        identifier=overlay_types.get(str(index))
+        identifier=overlay_identifier(overlay_types,index)
         if not identifier:
             report['unsupported'].append(f'Overlay index {index} at {cell}')
             continue
