@@ -14,6 +14,7 @@ def scenario_specs(extended=False):
     ]
     if extended:
         specs.extend([BuildSpec('FACTORY','building',700,5,(2,2),-30,'UnitType',('POWER',),name='Vehicle factory'),
+                      BuildSpec('RADAR','building',400,4,(2,2),-25,prerequisites=('POWER',),name='Radar'),
                       BuildSpec('TANK','vehicle',350,4,prerequisites=('FACTORY',),name='Tank'),
                       BuildSpec('HARVESTER','vehicle',250,3,prerequisites=('FACTORY','REFINERY'),name='Harvester')])
     return {s.id.casefold():s for s in specs}
