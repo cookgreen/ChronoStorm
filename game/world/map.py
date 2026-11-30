@@ -18,12 +18,18 @@ class IsometricMap:
         self.static_blocked = set()
         self.heights = (0,)
         self._dim_tiles = {}
+        self._terrain_cache_key = None
+        self._terrain_cache = None
 
     def attach_terrain(self, data, atlas):
         self.rows, self.cols = data.rows, data.cols
         self.tiles = {data.normalize(x,y): tile for (x,y), tile in data.tiles.items()}
         self.atlas = atlas
         self._dim_tiles.clear()
+        self._terrain_cache_key = None
+        self._terrain_cache = None
+        self.land_types.clear()
+        if hasattr(self,'_bounds'): del self._bounds
         self.heights = tuple(sorted({tile.height for tile in self.tiles.values()}))
         self.draw_order = sorted(self.tiles, key=lambda c: (sum(c), c[0]))
         self.terrain_blocked = {(x,y) for x in range(self.cols) for y in range(self.rows)
@@ -53,6 +59,9 @@ class IsometricMap:
         if self.tiles is None:
             return 0
         ix, iy = math.floor(x), math.floor(y)
+        if x==ix and y==iy:
+            tile=self.tiles.get((ix,iy))
+            return tile.height if tile is not None else 0
         fx, fy = x-ix, y-iy
         weighted = total = 0.0
         for dx, dy, weight in ((0,0,(1-fx)*(1-fy)), (1,0,fx*(1-fy)),
@@ -114,9 +123,24 @@ class IsometricMap:
         self.pan(viewport[0]/2-sx,viewport[1]/2-sy,viewport)
 
     def draw_terrain(self, surface, visibility=None):
+        if self.tiles is None:
+            return self._draw_terrain(surface,visibility)
+        # Terrain is static: rebuild only if camera, viewport or fog changes.
+        fog=None if visibility is None else (frozenset(visibility.visible),frozenset(visibility.explored))
+        key=(surface.get_size(),self.offset_x,self.offset_y,fog)
+        if key!=self._terrain_cache_key:
+            layer=pygame.Surface(surface.get_size(),pygame.SRCALPHA)
+            self._draw_terrain(layer,visibility)
+            self._terrain_cache=layer
+            self._terrain_cache_key=key
+        surface.blit(self._terrain_cache,(0,0))
+
+    def _draw_terrain(self, surface, visibility=None):
         viewport = surface.get_rect()
         if self.tiles is None:
             cells = ((x,y) for x in range(self.cols) for y in range(self.rows))
+        elif visibility is not None:
+            cells=sorted((visibility.visible|visibility.explored)&self.tiles.keys(),key=lambda c:(sum(c),c[0]))
         else:
             cells = self.draw_order
         for x,y in cells:
