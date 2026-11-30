@@ -13,6 +13,14 @@ class Unit:
         self.ready_sequence = ready_sequence or Sequence()
         self.max_health = unit_type.strength if unit_type else 100
         self.health = self.max_health
+        self.owner = 'Player'
+        self.armor = unit_type.armor if unit_type else 'none'
+        self.weapons = []
+        self.cooldown = 0.0
+        self.attack_target = None
+        self.chase_retry = 0.0
+        self.fire_sequence = unit_type.fire if unit_type and hasattr(unit_type, 'fire') else None
+        self.fire_time = 0.0
         self.current_frame = self.ready_sequence.frame(0, 0, len(self.shp.frames))
         self.facing = 0
         self.walk_sequence = walk_sequence
@@ -38,9 +46,29 @@ class Unit:
             self.wait_time = 0.0
         return accepted
 
+    def stop(self):
+        # Complete an already-reserved segment; never teleport.
+        m = self.movement
+        if (m.x, m.y) != m.cell and m.path:
+            next_cell = m.path[0]
+            m.path.clear()
+            m.path.append(next_cell)
+        else:
+            m.path.clear()
+        self.goal = None
+
+    def face_target(self, target):
+        dx, dy = target.grid_x-self.grid_x, target.grid_y-self.grid_y
+        if dx or dy:
+            angle = math.degrees(math.atan2(dx+dy, dx-dy))
+            sector = int(((angle + 90) % 360 + 22.5) // 45) % 8
+            self.facing = (8-sector) % 8
+            self.current_frame = self.ready_sequence.frame(self.facing, 0, len(self.shp.frames))
+
     def update(self, dt, map_system, can_enter=None):
         previous = (self.grid_x, self.grid_y)
         self.movement.update(dt, can_enter)
+        self.fire_time = max(0.0, self.fire_time-max(0,dt))
         moving = previous != (self.grid_x, self.grid_y)
         self.wait_time = self.wait_time + max(0, dt) if self.movement.path and not moving else 0.0
         if not self.movement.path:
@@ -55,6 +83,9 @@ class Unit:
         self.animation_time = self.animation_time + max(0, dt) if moving else 0.0
         sequence = self.walk_sequence if moving and self.walk_sequence else self.ready_sequence
         self.current_frame = sequence.frame(self.facing, self.animation_time, len(self.shp.frames))
+        if not moving and self.fire_time > 0 and self.fire_sequence:
+            elapsed = self.fire_sequence.count/self.fire_sequence.fps-self.fire_time
+            self.current_frame = self.fire_sequence.frame(self.facing, elapsed, len(self.shp.frames))
 
     def screen_position(self, map_system):
         x, y = map_system.grid_to_screen(self.grid_x, self.grid_y)
@@ -83,3 +114,10 @@ class Unit:
         surface.blit(image, rect)
         if self.selected:
             pygame.draw.rect(surface, (80, 255, 80), rect.inflate(4, 4), 1)
+        if self.selected or self.health < self.max_health:
+            width = max(16, min(40, rect.width))
+            bar = pygame.Rect(rect.centerx-width//2, rect.top-6, width, 4)
+            pygame.draw.rect(surface, (45,45,45), bar)
+            ratio = max(0, min(1, self.health/max(1,self.max_health)))
+            pygame.draw.rect(surface, (70,210,70) if ratio > .5 else (230,165,45) if ratio > .25 else (220,55,55),
+                             (bar.x,bar.y,int(width*ratio),bar.height))
