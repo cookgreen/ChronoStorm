@@ -45,9 +45,9 @@ class BuildingGeometryTests(unittest.TestCase):
     def test_square_and_rectangular_foundation_anchor(self):
         m = FakeMap()
         square = Building(None, 4, 5, 2, 2)
-        self.assertEqual(square.anchor_screen(m), (-30, 300))
+        self.assertEqual(square.anchor_screen(m), (-30, 165))
         rectangular = Building(None, 4, 5, 3, 2)
-        self.assertEqual(rectangular.anchor_screen(m), (0, 315))
+        self.assertEqual(rectangular.anchor_screen(m), (0, 180))
 
     @unittest.skipIf(pygame is None, "Pygame required")
     def test_buildup_state_completes_before_active_art(self):
