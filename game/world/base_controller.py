@@ -96,7 +96,8 @@ class BaseController:
         house = self.player if house is None else house
         self.sync()
         if not self.valid_placement(cell,house):
-            self.message = 'Invalid placement'
+            if house is self.player:
+                self.message = 'Invalid placement'
             return False
         def complete(spec):
             building = self.factory.create(spec.id,*cell,house.name)
