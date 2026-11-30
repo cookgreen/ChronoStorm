@@ -1,4 +1,6 @@
 import pygame
+import math
+
 
 class IsometricMap:
     def __init__(self, rows, cols, tile_shp, offset_x=0, offset_y=100):
@@ -8,32 +10,135 @@ class IsometricMap:
         self.tile_height = 30
         self.offset_x = offset_x
         self.offset_y = offset_y
-        
         self.tile_image = tile_shp.frames[0] if tile_shp and tile_shp.frames else None
+        self.tiles = None
+        self.atlas = None
+        self.terrain_blocked = set()
+        self.land_types = {}
+        self.static_blocked = set()
+        self.heights = (0,)
+
+    def attach_terrain(self, data, atlas):
+        self.rows, self.cols = data.rows, data.cols
+        self.tiles = {data.normalize(x,y): tile for (x,y), tile in data.tiles.items()}
+        self.atlas = atlas
+        self.heights = tuple(sorted({tile.height for tile in self.tiles.values()}))
+        self.draw_order = sorted(self.tiles, key=lambda c: (sum(c), c[0]))
+        self.terrain_blocked = {(x,y) for x in range(self.cols) for y in range(self.rows)
+                                if (x,y) not in self.tiles}
+        for cell, tile in self.tiles.items():
+            info = atlas.cell(tile.index, tile.subtile)
+            if info is not None: self.land_types[cell]=info.land
+            if info is None or info.land in (7,8,9,15):
+                self.terrain_blocked.add(cell)
+        self.static_blocked = {data.normalize(*c) for c in data.terrain_objects if c in data.tiles}
+        self.terrain_blocked.update(self.static_blocked)
+
+    def blocked_for(self, unit):
+        speed=getattr(getattr(unit,'unit_type',None),'speed_type','track')
+        # Prototype categories; exact Westwood terrain/locomotor mapping needs stock tests.
+        if speed not in ('float','hover','amphibious'):
+            return self.terrain_blocked
+        water={c for c,land in self.land_types.items() if land==7}
+        if speed=='float':
+            return ({(x,y) for x in range(self.cols) for y in range(self.rows)}-water)|self.static_blocked
+        return (self.terrain_blocked-water)|self.static_blocked
+
+    def height_at(self, x, y):
+        if self.tiles is None:
+            return 0
+        ix, iy = math.floor(x), math.floor(y)
+        fx, fy = x-ix, y-iy
+        weighted = total = 0.0
+        for dx, dy, weight in ((0,0,(1-fx)*(1-fy)), (1,0,fx*(1-fy)),
+                               (0,1,(1-fx)*fy), (1,1,fx*fy)):
+            tile = self.tiles.get((ix+dx,iy+dy))
+            if tile is not None:
+                weighted += tile.height*weight
+                total += weight
+        return weighted/total if total else 0
 
     def grid_to_screen(self, grid_x, grid_y):
-        screen_x = (grid_x - grid_y) * (self.tile_width / 2) + self.offset_x
-        screen_y = (grid_x + grid_y) * (self.tile_height / 2) + self.offset_y
+        screen_x = (grid_x-grid_y)*30+self.offset_x
+        screen_y = (grid_x+grid_y)*15+self.offset_y-self.height_at(grid_x,grid_y)*15
         return screen_x, screen_y
 
     def screen_to_grid(self, screen_x, screen_y):
-        adj_x = screen_x - self.offset_x
-        adj_y = screen_y - self.offset_y
-        grid_x = (adj_x / (self.tile_width / 2) + adj_y / (self.tile_height / 2)) / 2
-        grid_y = (adj_y / (self.tile_height / 2) - adj_x / (self.tile_width / 2)) / 2
-        return int(grid_x), int(grid_y)
+        adj_x = screen_x-self.offset_x
+        adj_y = screen_y-self.offset_y
+        if self.tiles is None:
+            return (math.floor((adj_x/30+adj_y/15)/2+0.5),
+                    math.floor((adj_y/15-adj_x/30)/2+0.5))
+        candidates = []
+        for h in self.heights:
+            x = math.floor((adj_x/30+adj_y/15+h)/2+0.5)
+            y = math.floor((adj_y/15-adj_x/30+h)/2+0.5)
+            tile = self.tiles.get((x,y))
+            if tile is None or tile.height != h:
+                continue
+            sx, sy = self.grid_to_screen(x,y)
+            if abs(screen_x-sx)/30+abs(screen_y-sy)/15 <= 1.000001:
+                candidates.append((x,y))
+        return max(candidates, key=lambda c:(sum(c),c[0])) if candidates else (-1,-1)
+
+    def contains(self, cell):
+        x,y = cell
+        return 0 <= x < self.cols and 0 <= y < self.rows and (self.tiles is None or cell in self.tiles)
+
+    def pan(self, dx, dy, viewport):
+        if self.tiles is None:
+            self.offset_x += dx
+            self.offset_y += dy
+            return
+        if not hasattr(self, '_bounds'):
+            coords = [(30*(x-y), 15*(x+y-t.height)) for (x,y),t in self.tiles.items()]
+            self._bounds = (min(x for x,y in coords)-30, min(y for x,y in coords)-15,
+                            max(x for x,y in coords)+30, max(y for x,y in coords)+15)
+        left, top, right, bottom = self._bounds
+
+        def clamp(offset, delta, low, high, extent):
+            if high-low <= extent:
+                return (extent-low-high)/2
+            return max(extent-high, min(-low, offset+delta))
+
+        self.offset_x = clamp(self.offset_x,dx,left,right,viewport[0])
+        self.offset_y = clamp(self.offset_y,dy,top,bottom,viewport[1])
+
+    def center_on(self, cell, viewport):
+        sx,sy = self.grid_to_screen(*cell)
+        self.pan(viewport[0]/2-sx,viewport[1]/2-sy,viewport)
 
     def draw_terrain(self, surface):
-        for x in range(self.cols):
-            for y in range(self.rows):
-                screen_x, screen_y = self.grid_to_screen(x, y)
-                if self.tile_image:
-                    rect = self.tile_image.get_rect(center=(screen_x, screen_y))
-                    surface.blit(self.tile_image, rect)
-                else:
-                    # 保底线框
-                    top = (screen_x, screen_y - self.tile_height/2)
-                    right = (screen_x + self.tile_width/2, screen_y)
-                    bottom = (screen_x, screen_y + self.tile_height/2)
-                    left = (screen_x - self.tile_width/2, screen_y)
-                    pygame.draw.polygon(surface, (0, 100, 0), [top, right, bottom, left], 1)
+        viewport = surface.get_rect()
+        if self.tiles is None:
+            cells = ((x,y) for x in range(self.cols) for y in range(self.rows))
+        else:
+            cells = self.draw_order
+        for x,y in cells:
+            sx,sy = self.grid_to_screen(x,y)
+            if self.tiles is not None:
+                tile = self.tiles[x,y]
+                # Extra graphics may extend beyond the diamond, so cull by
+                # actual image rectangles rather than the tile center alone.
+                images = self.atlas.images(tile.index,tile.subtile)
+                if images:
+                    base,extra,offset = images
+                    rect = base.get_rect(center=(sx,sy))
+                    if viewport.colliderect(rect):
+                        surface.blit(base,rect)
+                    if extra is not None:
+                        r = extra.get_rect(topleft=(rect.x+offset[0],rect.y+offset[1]))
+                        if viewport.colliderect(r):
+                            surface.blit(extra,r)
+                    continue
+            elif self.tile_image:
+                surface.blit(self.tile_image,self.tile_image.get_rect(center=(sx,sy)))
+                continue
+            if not viewport.colliderect(pygame.Rect(sx-30,sy-15,60,30)):
+                continue
+            points = [(sx,sy-15),(sx+30,sy),(sx,sy+15),(sx-30,sy)]
+            if self.tiles is not None:
+                pygame.draw.polygon(surface,(75,50,80),points)
+                pygame.draw.polygon(surface,(135,95,145),points,1)
+            else:
+                pygame.draw.polygon(surface,(0,100,0),points,1)

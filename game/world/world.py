@@ -1,5 +1,9 @@
 import pygame
+from collections import deque
+from math import hypot
+from game.world.combat import combat_step, hostile, available_weapons, in_range, distance, target_distance
 from game.world.map import IsometricMap
+from game.world.formation import choose_slot, occupied_cells, segment_clear, anchor_blocked
 
 class World:
     def __init__(self, rows, cols, tile_shp, offset_x=0, offset_y=100):
@@ -7,6 +11,14 @@ class World:
         self.units = []
         self.buildings = []
         self.hovered_grid = (-1, -1)
+        self.map_markers = []
+        self.player_owner = 'Player'
+        self.allies = set()
+        self.shots = []
+        self.casualties = 0
+        self.destroyed_buildings = 0
+        self.visibility = None
+        self.intelligence = None
 
     def add_unit(self, unit):
         self.units.append(unit)
@@ -14,18 +26,179 @@ class World:
     def add_building(self, building):
         self.buildings.append(building)
 
-    def update(self, mouse_pos, is_ui_hovered):
-        if is_ui_hovered:
-            self.hovered_grid = (-1, -1)
+    def blocked_cells(self, unit=None):
+        return (self.map.blocked_for(unit) if unit is not None else self.map.terrain_blocked) | {
+            (x, y)
+            for b in self.buildings
+            for x in range(b.grid_x, b.grid_x + b.width_tiles)
+            for y in range(b.grid_y, b.grid_y + b.height_tiles)
+        }
+
+    def controllable(self, unit):
+        return unit.health > 0 and unit.owner.casefold() == self.player_owner.casefold()
+
+    def enemy_at(self, pos):
+        ordered = sorted(self.units + self.buildings, key=lambda u: u.grid_x + u.grid_y, reverse=True)
+        return next((u for u in ordered if u.health > 0
+                     and u.owner.casefold() != self.player_owner.casefold()
+                     and (self.visibility is None or self.visibility.sees(u))
+                     and u.hit_test(pos,self.map)), None)
+
+    def attack_selected(self, target):
+        accepted = False
+        for unit in self.units:
+            if (unit.selected and self.controllable(unit)
+                    and hostile(unit,target,self.allies) and available_weapons(unit,target)):
+                unit.attack_target = target
+                unit.stop()
+                unit.chase_retry = 0.0
+                accepted = True
+        return accepted
+
+    def command_at(self, pos):
+        target = self.enemy_at(pos)
+        if target is not None and self.attack_selected(target):
+            return True
+        return self.move_selected(pos)
+
+    def firing_cell(self, unit, target, blocked):
+        start = unit.movement.cell
+        weapons = available_weapons(unit,target)
+        if not weapons:
+            return None
+        visited = {start}
+        queue = deque([start])
+        while queue:
+            x,y = cell = queue.popleft()
+            d = target_distance(x,y,target)
+            if any(in_range(w,d) for w in weapons):
+                return cell
+            for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
+                nxt = x+dx,y+dy
+                if nxt not in visited and nxt not in blocked and self.map.contains(nxt):
+                    visited.add(nxt)
+                    queue.append(nxt)
+        return None
+
+    def prepare_attack(self, unit, dt, blocked):
+        target = unit.attack_target
+        if target is None:
+            return
+        if target.health <= 0 or not hostile(unit,target,self.allies) or (self.intelligence is not None and not self.intelligence.sees(unit.owner,target)):
+            unit.attack_target = None
+            unit.stop()
+            return
+        if any(in_range(w,distance(unit,target)) for w in available_weapons(unit,target)):
+            unit.stop()
+            return
+        unit.chase_retry = max(0,unit.chase_retry-dt)
+        m = unit.movement
+        if (m.x,m.y) != m.cell or unit.chase_retry > 0:
+            return
+        unit.chase_retry = .5
+        occupied = blocked | self.occupied_by_others(unit)
+        cell = self.firing_cell(unit,target,anchor_blocked(occupied,self.map.cols,self.map.rows,unit.movement.footprint))
+        if cell is not None:
+            unit.move_to(cell,self.map,occupied)
         else:
-            self.hovered_grid = self.map.screen_to_grid(mouse_pos[0], mouse_pos[1])
-            
+            unit.stop()
+
+    def select_at(self, pos, additive=False):
+        ordered = sorted(self.units, key=lambda u: u.grid_x + u.grid_y, reverse=True)
+        selected = next((u for u in ordered if self.controllable(u) and u.hit_test(pos, self.map)), None)
+        if not additive:
+            for unit in self.units:
+                unit.selected = unit is selected
+        elif selected is not None:
+            selected.selected = not selected.selected
+        return selected
+
+    def select_rect(self, rect, additive=False):
+        for unit in self.units:
+            hit = rect.collidepoint(unit.screen_position(self.map))
+            unit.selected = self.controllable(unit) and (hit or (additive and unit.selected))
+
+    def occupied_by_others(self, unit):
+        return set().union(*(occupied_cells(other.movement)
+                             for other in self.units if other is not unit))
+
+    def move_selected(self, pos):
+        target = self.map.screen_to_grid(*pos)
+        if not self.map.contains(target):
+            return False
+        blocked = self.blocked_cells()
+        selected = [u for u in self.units if u.selected and self.controllable(u)]
+        selected.sort(key=lambda u: ((u.grid_x-target[0])**2 +
+                                     (u.grid_y-target[1])**2))
+        accepted = False
+        for unit in selected:
+            m = unit.movement
+            start = m.path[0] if (m.x, m.y) != m.cell and m.path else m.cell
+            blocked = self.blocked_cells(unit)
+            reserved = self.occupied_by_others(unit)
+            reserved.update(other.goal for other in self.units
+                            if other is not unit and other.goal is not None)
+            slot = choose_slot(start, target, self.map.cols, self.map.rows,
+                               anchor_blocked(blocked,self.map.cols,self.map.rows,unit.movement.footprint),
+                               anchor_blocked(reserved,self.map.cols,self.map.rows,unit.movement.footprint))
+            if slot is not None:
+                if unit.move_to(slot, self.map, blocked):
+                    unit.attack_target = None
+                    accepted = True
+        return accepted
+
+    def update(self, mouse_pos, is_ui_hovered, dt=0.0):
+        if self.intelligence is not None:
+            self.intelligence.update(self)
+        blocked = self.blocked_cells()
+        self.units[:] = [u for u in self.units if u.health > 0]
+        for unit in self.units:
+            blocked = self.blocked_cells(unit)
+            self.prepare_attack(unit,dt,blocked)
+            m = unit.movement
+            # Retry a blocked route only from a cell center.
+            if unit.attack_target is None and unit.wait_time >= 0.5 and unit.goal is not None and (m.x, m.y) == m.cell:
+                unit.move_to(unit.goal, self.map, blocked | self.occupied_by_others(unit))
+                unit.wait_time = 0.0
+            def can_enter(start, end):
+                return segment_clear(start, end, anchor_blocked(blocked | self.occupied_by_others(unit),self.map.cols,self.map.rows,unit.movement.footprint))
+            unit.update(dt, self.map, can_enter)
+        self.shots = [(shot,ttl-dt) for shot,ttl in self.shots if ttl > dt]
+        self.shots.extend((shot,.12) for shot in combat_step(self.units,dt,self.allies,self.buildings,self.intelligence.sees if self.intelligence is not None else None))
+        dead = [u for u in self.units if u.health <= 0]
+        self.casualties += len(dead)
+        self.destroyed_buildings += sum(b.health <= 0 for b in self.buildings)
+        self.buildings[:] = [b for b in self.buildings if b.health > 0]
+        self.units[:] = [u for u in self.units if u.health > 0]
+        for unit in self.units:
+            if unit.attack_target is not None and unit.attack_target.health <= 0:
+                unit.attack_target = None
+                unit.stop()
+        if self.intelligence is not None:
+            self.intelligence.update(self)
+        elif self.visibility is not None:
+            self.visibility.update(self,self.player_owner)
+        self.hovered_grid = (-1, -1) if is_ui_hovered else self.map.screen_to_grid(*mouse_pos)
 
     def draw(self, surface):
         # 1. 画底层绿线网格
         self.map.draw_terrain(surface)
+        if self.visibility is not None:
+            for x in range(self.map.cols):
+                for y in range(self.map.rows):
+                    cell=(x,y)
+                    if cell in self.visibility.visible or not self.map.contains(cell):
+                        continue
+                    sx,sy=self.map.grid_to_screen(x,y)
+                    color=(22,30,27) if cell in self.visibility.explored else (5,10,8)
+                    pygame.draw.polygon(surface,color,[(sx,sy-15),(sx+30,sy),(sx,sy+15),(sx-30,sy)])
+        for cell, color in self.map_markers:
+            if self.visibility is not None and cell not in self.visibility.visible:
+                continue
+            sx, sy = self.map.grid_to_screen(*cell)
+            pygame.draw.circle(surface, color, (int(sx), int(sy)), 5, 2)
         
-        if 0 <= self.hovered_grid[0] < self.map.cols and 0 <= self.hovered_grid[1] < self.map.rows:
+        if self.map.contains(self.hovered_grid):
             hx, hy = self.hovered_grid
             sx, sy = self.map.grid_to_screen(hx, hy)
             pts = [
@@ -45,4 +218,29 @@ class World:
 
         # 3. 按排序后的顺序逐个渲染
         for entity in all_entities:
+            if self.visibility is not None and not self.controllable(entity) and not self.visibility.sees(entity):
+                continue
             entity.draw(surface, self.map)
+            if entity in self.buildings:
+                sx,sy = self.map.grid_to_screen(entity.grid_x,entity.grid_y)
+                ratio = max(0,min(1,entity.health/max(1,entity.max_health)))
+                pygame.draw.rect(surface,(45,45,45),(int(sx)-20,int(sy)-22,40,4))
+                pygame.draw.rect(surface,(75,210,75),(int(sx)-20,int(sy)-22,int(40*ratio),4))
+            if entity in self.units:
+                sx,sy = entity.screen_position(self.map)
+                if self.controllable(entity):
+                    color = (65,180,255)
+                elif entity.owner.casefold() in ('neutral','special','') or (
+                    (entity.owner.casefold(),self.player_owner.casefold()) in self.allies
+                    or (self.player_owner.casefold(),entity.owner.casefold()) in self.allies):
+                    color = (180,180,180)
+                else:
+                    color = (235,75,75)
+                pygame.draw.circle(surface,color,(int(sx),int(sy+9)),3)
+        for shot,ttl in self.shots:
+            if self.visibility is not None and not all((round(x),round(y)) in self.visibility.visible for x,y in (shot.start,shot.end)):
+                continue
+            sx,sy = self.map.grid_to_screen(*shot.start)
+            ex,ey = self.map.grid_to_screen(*shot.end)
+            pygame.draw.line(surface,(255,220,105),(sx,sy-8),(ex,ey-8),1)
+            pygame.draw.circle(surface,(255,185,65),(int(ex),int(ey-8)),3,1)
