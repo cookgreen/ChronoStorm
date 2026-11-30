@@ -1,88 +1,167 @@
-import struct
-import pygame
+"""Decoder for Westwood TS/RA2 8-bit SHP sprites.
+
+The frame flags are blitter flags, not a generic compression enum:
+0x02 = transparency, 0x04 = per-line RLE-Zero.  RA2 shadow frames,
+when present, occupy the second half of an even-sized frame set.
+"""
 import io
+import struct
+
+import pygame
+
 
 class ShpParser:
+    HAS_TRANSPARENCY = 0x02
+    USES_RLE = 0x04
+    MAX_DIMENSION = 4096
+    MAX_FRAMES = 4096
+
     def __init__(self, data_bytes, pal_colors):
         self.pal_colors = pal_colors
         self.frames = []
+        self.shadow_frames = []
+        self.frame_colors = []
+        self.raw_frames = []
+        self.has_shadow_frames = False
+        self.source_frame_count = 0
         if data_bytes:
             self._parse_from_bytes(data_bytes)
 
     def _parse_from_bytes(self, data_bytes):
         stream = io.BytesIO(data_bytes)
-        
-        # 1. 解析全局 Header (8 bytes)
         header = stream.read(8)
-        if len(header) < 8: return
-        reserved, g_width, g_height, num_frames = struct.unpack('<HHHH', header)
+        if len(header) != 8:
+            raise ValueError("Truncated SHP header")
+        reserved, width, height, count = struct.unpack("<HHHH", header)
+        if reserved != 0 or not 1 <= width <= self.MAX_DIMENSION or not 1 <= height <= self.MAX_DIMENSION:
+            raise ValueError("Invalid SHP dimensions/header")
+        if not 1 <= count <= self.MAX_FRAMES:
+            raise ValueError("Invalid SHP frame count")
+        table_end = 8 + count * 24
+        if table_end > len(data_bytes):
+            raise ValueError("Truncated SHP frame table")
 
-        print(f"正在解压 SHP: 共 {num_frames} 帧, 尺寸 {g_width}x{g_height}")
-        
-        # 2. 读取所有的 Frame Header (24 bytes)
-        frame_headers = []
-        for _ in range(num_frames):
-            fh = stream.read(24)
-            fx, fy, fw, fh_h = struct.unpack('<HHHH', fh[0:8])
-            flags = fh[8]
-            offset = struct.unpack('<I', fh[20:24])[0]
-            frame_headers.append((fx, fy, fw, fh_h, flags, offset))
+        print(f"正在解压 SHP: 共 {count} 帧, 尺寸 {width}x{height}")
+        headers = []
+        for _ in range(count):
+            raw = stream.read(24)
+            if len(raw) != 24:
+                raise ValueError("Truncated SHP frame header")
+            x, y, fw, fh = struct.unpack_from("<HHHH", raw, 0)
+            flags = struct.unpack_from("<I", raw, 8)[0]
+            color = tuple(raw[12:15])
+            offset = struct.unpack_from("<I", raw, 20)[0]
+            if x + fw > width or y + fh > height:
+                raise ValueError("SHP frame crop exceeds canvas")
+            if fw > self.MAX_DIMENSION or fh > self.MAX_DIMENSION:
+                raise ValueError("SHP frame exceeds dimension limit")
+            if flags & self.USES_RLE and not flags & self.HAS_TRANSPARENCY:
+                raise ValueError("SHP RLE frame lacks transparency flag")
+            if offset and (offset < table_end or offset >= len(data_bytes)):
+                raise ValueError("SHP frame data offset is out of range")
+            headers.append((x, y, fw, fh, flags, color, offset))
 
-        for fx, fy, fw, fh_h, flags, offset in frame_headers:
-            base_surface = pygame.Surface((g_width, g_height), pygame.SRCALPHA)
-            
-            if fw == 0 or fh_h == 0 or offset == 0:
-                self.frames.append(base_surface)
-                continue
-                
-            stream.seek(offset)
-            
-            if (flags & 0x02) == 0:
-                pixel_indices = stream.read(fw * fh_h)
+        decoded = []
+        for x, y, fw, fh, flags, color, offset in headers:
+            self.frame_colors.append(color)
+            if fw == 0 or fh == 0 or offset == 0:
+                pixels = bytes(fw * fh)
             else:
-                pixel_indices = self._decompress_rle_data(stream, fw, fh_h)
-            
-            frame_surf = pygame.Surface((fw, fh_h), pygame.SRCALPHA)
-            for y in range(fh_h):
-                for x in range(fw):
-                    if y * fw + x < len(pixel_indices):
-                        idx = pixel_indices[y * fw + x]
-                        if idx != 0: # 0x00 是透明色
-                            frame_surf.set_at((x, y), self.pal_colors[idx])
-                      
-            base_surface.blit(frame_surf, (fx, fy))
-            self.frames.append(base_surface)
-
-    def _decompress_rle_data(self, stream, frame_width, frame_height):
-        """完全按照 Rust 源码 1:1 翻译的按行 RLE 解压算法"""
-        decompressed_data = bytearray()
-        
-        for _ in range(frame_height):
-            line_buffer = bytearray()
-            
-            row_length_bytes = stream.read(2)
-            if len(row_length_bytes) < 2:
-                break
-            row_length = struct.unpack('<H', row_length_bytes)[0]
-            
-            current_byte_index = 2
-            
-            while current_byte_index < row_length:
-                control_byte = stream.read(1)[0]
-                current_byte_index += 1
-                
-                if control_byte == 0x00:
-                    transparent_count = stream.read(1)[0]
-                    current_byte_index += 1
-                    line_buffer.extend(b'\x00' * transparent_count)
+                stream.seek(offset)
+                if flags & self.USES_RLE:
+                    pixels = self._decompress_rle_data(stream, fw, fh)
                 else:
-                    line_buffer.append(control_byte)
-            
-            if len(line_buffer) < frame_width:
-                line_buffer.extend(b'\x00' * (frame_width - len(line_buffer)))
-            elif len(line_buffer) > frame_width:
-                line_buffer = line_buffer[:frame_width]
-                
-            decompressed_data.extend(line_buffer)
-            
-        return decompressed_data
+                    pixels = stream.read(fw * fh)
+                    if len(pixels) != fw * fh:
+                        raise ValueError("Truncated uncompressed SHP frame")
+            decoded.append((x, y, fw, fh, flags, pixels))
+
+        self.source_frame_count = count
+        self.raw_frames = [row[5] for row in decoded]
+        self.has_shadow_frames = self._detect_shadow_half(decoded)
+
+        if self.has_shadow_frames:
+            visible_count = count // 2
+            color_rows = decoded[:visible_count]
+            shadow_rows = decoded[visible_count:]
+            self.shadow_frames = [self._make_shadow(row, width, height) for row in shadow_rows]
+            for color_row, shadow in zip(color_rows, self.shadow_frames):
+                color = self._make_color(color_row, width, height)
+                combined = pygame.Surface((width, height), pygame.SRCALPHA)
+                combined.blit(shadow, (0, 0))
+                combined.blit(color, (0, 0))
+                self.frames.append(combined)
+        else:
+            self.frames = [self._make_color(row, width, height) for row in decoded]
+
+    @classmethod
+    def _detect_shadow_half(cls, rows):
+        if len(rows) < 2 or len(rows) % 2:
+            return False
+        first, second = rows[:len(rows)//2], rows[len(rows)//2:]
+        first_has_color = any(any(value > 1 for value in row[5]) for row in first)
+        shadow_has_ink = any(1 in row[5] for row in second)
+        shadow_only = all(
+            (row[4] & cls.HAS_TRANSPARENCY) and
+            all(value in (0, 1) for value in row[5])
+            for row in second
+        )
+        return first_has_color and shadow_has_ink and shadow_only
+
+    def _make_color(self, row, canvas_width, canvas_height):
+        x, y, width, height, flags, pixels = row
+        surface = pygame.Surface((canvas_width, canvas_height), pygame.SRCALPHA)
+        transparent = bool(flags & self.HAS_TRANSPARENCY)
+        for py in range(height):
+            base = py * width
+            for px in range(width):
+                index = pixels[base + px]
+                if transparent and index == 0:
+                    continue
+                surface.set_at((x + px, y + py), self.pal_colors[index])
+        return surface
+
+    @staticmethod
+    def _make_shadow(row, canvas_width, canvas_height):
+        x, y, width, height, flags, pixels = row
+        surface = pygame.Surface((canvas_width, canvas_height), pygame.SRCALPHA)
+        for py in range(height):
+            base = py * width
+            for px in range(width):
+                if pixels[base + px] == 1:
+                    surface.set_at((x + px, y + py), (0, 0, 0, 112))
+        return surface
+
+    @staticmethod
+    def _decompress_rle_data(stream, frame_width, frame_height):
+        """Decode TS/RA2 RLE-Zero, whose row lengths include their 2-byte header."""
+        output = bytearray()
+        for _ in range(frame_height):
+            length_bytes = stream.read(2)
+            if len(length_bytes) != 2:
+                raise ValueError("Truncated RLE-Zero row header")
+            row_length = struct.unpack("<H", length_bytes)[0]
+            if row_length < 2 or row_length > frame_width * 2 + 2:
+                raise ValueError("Invalid RLE-Zero row length")
+            encoded = stream.read(row_length - 2)
+            if len(encoded) != row_length - 2:
+                raise ValueError("Truncated RLE-Zero row")
+            line = bytearray()
+            pos = 0
+            while pos < len(encoded):
+                value = encoded[pos]
+                pos += 1
+                if value == 0:
+                    if pos >= len(encoded):
+                        raise ValueError("Truncated RLE-Zero run")
+                    run = encoded[pos]
+                    pos += 1
+                    line.extend(b"\\x00" * (run or 256))
+                else:
+                    line.append(value)
+                if len(line) > frame_width:
+                    raise ValueError("RLE-Zero row exceeds frame width")
+            if len(line) < frame_width:
+                line.extend(b"\\x00" * (frame_width - len(line)))
+            output.extend(line)
+        return bytes(output)
