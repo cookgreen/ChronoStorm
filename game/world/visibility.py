@@ -77,7 +77,7 @@ class Intelligence:
     def __init__(self):
         self.houses={}
     def update(self,world):
-        for owner in sorted({e.owner.casefold() for e in world.units+world.buildings}|{world.player_owner.casefold()}):
+        for owner in sorted(({e.owner.casefold() for e in world.units+world.buildings}-{'neutral','special',''})|{world.player_owner.casefold()}):
             self.houses.setdefault(owner,Visibility()).update(world,owner)
     def for_owner(self,owner):
         return self.houses.setdefault(owner.casefold(),Visibility())
