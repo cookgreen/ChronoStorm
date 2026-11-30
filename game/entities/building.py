@@ -24,6 +24,7 @@ class Building:
         self.construction_elapsed = 0.0
         self.is_constructing = False
         self.house_powered = True
+        self.animation_times = [0.0 for _ in self.animation_layers]
 
     def start_buildup(self):
         if self.buildup_frames and self.buildup_duration > 0:
@@ -42,6 +43,11 @@ class Building:
                 self.animation_time = 0.0
             return
         self.animation_time += dt
+        for index, track in enumerate(self.animation_layers):
+            if track.powered_light and not self.house_powered:
+                self.animation_times[index] = 0.0
+            elif not track.powered or self.house_powered:
+                self.animation_times[index] += dt
 
     def anchor_screen(self, map_system):
         """Bottom-most foundation cell is the common anchor for art and hit tests."""
@@ -74,10 +80,10 @@ class Building:
         rect = self.image_rect(map_system)
         return rect is not None and rect.collidepoint(pos)
 
-    def _draw_layer(self, surface, track, anchor):
+    def _draw_layer(self, surface, track, anchor, elapsed):
         if track.powered_light and not self.house_powered:
             return
-        image = track.image_at(self.animation_time)
+        image = track.image_at(elapsed)
         if image is None:
             return
         x = anchor[0] + track.offset_x
@@ -102,17 +108,17 @@ class Building:
             return
 
         # Positive ZAdjust is behind the structure; negative is in front.
-        for track in self.animation_layers:
-            if track.z_adjust > 0 and (not track.powered or self.house_powered):
-                self._draw_layer(surface, track, anchor)
+        for index, track in enumerate(self.animation_layers):
+            if track.z_adjust > 0:
+                self._draw_layer(surface, track, anchor, self.animation_times[index])
 
         image = self.current_image()
         if image is not None:
             surface.blit(image, image.get_rect(midbottom=anchor))
 
-        for track in self.animation_layers:
-            if track.z_adjust <= 0 and (not track.powered or self.house_powered):
-                self._draw_layer(surface, track, anchor)
+        for index, track in enumerate(self.animation_layers):
+            if track.z_adjust <= 0:
+                self._draw_layer(surface, track, anchor, self.animation_times[index])
 
     def draw_ghost(self, surface, map_system, valid=True):
         if self.shp is None or not self.shp.frames:
