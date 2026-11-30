@@ -51,6 +51,10 @@ class Unit:
         return self.movement.y
 
     def move_to(self, goal, map_system, blocked):
+        m=self.movement
+        start=m.path[0] if (m.x,m.y)!=m.cell and m.path else m.cell
+        if hasattr(map_system,'can_reach_static') and not map_system.can_reach_static(self,start,goal):
+            return False
         blocked = map_system.blocked_for(self) | set(blocked) if hasattr(map_system,'blocked_for') else set(blocked)
         blocked = anchor_blocked(blocked,map_system.cols,map_system.rows,self.movement.footprint)
         accepted = self.movement.order(goal, map_system.cols, map_system.rows, blocked)
