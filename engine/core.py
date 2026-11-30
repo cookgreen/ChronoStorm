@@ -21,198 +21,146 @@ from parsers.shp_parser import ShpParser
 from parsers.mix_parser import MixParser
 from engine.asset_manager import AssetManager
 from engine.resource_layout import mount_install
+from game.world.stock_scenario import PROFILES, flat_terrain, seed_side, StockAI
+from game.world.stock_art import StockArt
+from game.world.terrain import THEATERS
+from game.world.visibility import Intelligence
+from game.world.transport import Transport
+from game.world.skirmish import match_result
+from pathlib import Path
 
 class EngineCore:
-    def __init__(self, map_path=None, edition='ra2', asset_dir='assets/mix'):
+    def __init__(self, map_path=None, edition='ra2', asset_dir='assets/mix',
+                 stock_skirmish=False, credits=10000, attack_size=5):
         pygame.init()
-        win_cfg = game_config.settings["window"]
-        self.screen = pygame.display.set_mode((win_cfg["width"], win_cfg["height"]), pygame.FULLSCREEN | pygame.SRCALPHA)
-        pygame.display.set_caption("ChronoStorm Engine")
-        self.clock = pygame.time.Clock()
-        self.fps = win_cfg["fps"]
-        self.running = True
-        self.drag_start = None
-        self.drag_additive = False
-        
-        self.font = pygame.font.SysFont("arial", 18)
-        
-
-        print("Loading Assets...")
-        
-        self.assets = AssetManager()
-        
+        win_cfg=game_config.settings["window"]
+        self.screen=pygame.display.set_mode((win_cfg["width"],win_cfg["height"]),pygame.FULLSCREEN)
+        pygame.display.set_caption("ChronoStorm | Original assets")
+        self.clock=pygame.time.Clock()
+        self.fps=win_cfg["fps"]
+        self.running=True
+        self.drag_start=None
+        self.drag_additive=False
+        self.font=pygame.font.SysFont("arial",18)
+        self.assets=AssetManager()
+        self.edition=edition
+        self.asset_dir=asset_dir
         mount_install(self.assets,asset_dir,edition)
-        sidebar_pal_bytes = self.assets.get_file("sidebar.pal")
-        unittem_pal_bytes = self.assets.get_file("unittem.pal")
-        isotem_pal_bytes = self.assets.get_file("unittem.pal")
-        cons_shp_bytes = self.assets.get_file("cons.shp")
-        ngpowr_shp_bytes = self.assets.get_file("ngpowr.shp")
-        ngcnst_shp_bytes = self.assets.get_file("ngcnst.shp")
-        ggcnst_shp_bytes = self.assets.get_file("ggcnst.shp")
-        ggrefn_shp_bytes = self.assets.get_file("ggrefn.shp")
-
-        self.sidebar_pal = PalParser(sidebar_pal_bytes)
-        self.unit_pal = PalParser(unittem_pal_bytes)
-        self.conscript_shp = ShpParser(cons_shp_bytes, self.unit_pal.colors)
-        self.type_registry = None
-        self.unit_factory = None
-        self.weapon_registry = None
-        try:
-            self.type_registry = TypeRegistry.load(self.assets, rules_name='rulesmd.ini' if edition=='yr' else 'rules.ini', art_name='artmd.ini' if edition=='yr' else 'art.ini')
-            self.unit_factory = UnitFactory(self.type_registry, self.assets, self.unit_pal.colors)
-            self.weapon_registry = WeaponRegistry(self.type_registry.rules, self.type_registry.types.values())
-            print(f'Loaded {len(self.type_registry.types)} entity types')
-        except FileNotFoundError as exc:
-            print(f'INI missing ({exc}); using legacy conscript demo')
-
-        self.build_specs = catalog(self.type_registry, demo=map_path is None)
-        self.building_factory = BuildingFactory(self.type_registry,self.assets,self.unit_pal.colors,self.build_specs)
-        self.is_demo = map_path is None
-        self.isotem_pal = PalParser(isotem_pal_bytes)
-        self.tesla_rector_shp = ShpParser(ngpowr_shp_bytes, self.isotem_pal.colors)
-        self.construction_yard_shp = ShpParser(ngcnst_shp_bytes, self.isotem_pal.colors)
-        self.allied_construction_yard_shp = ShpParser(ggcnst_shp_bytes, self.isotem_pal.colors)
-        self.allied_refinary_shp = ShpParser(ggrefn_shp_bytes, self.isotem_pal.colors)
-        
-        self.game_world = World(
-            rows=15, 
-            cols=15, 
-            tile_shp=None, 
-            offset_x=400,
-            offset_y=150
-        )
-    
-        self.conscript = self.create_demo_infantry('E2', 5, 5)
-        self.reactor = Building(self.tesla_rector_shp, grid_x=7, grid_y=7, width_tiles=2, height_tiles=2)
-        self.construction_yard = Building(self.construction_yard_shp, grid_x=6, grid_y=12, width_tiles=3, height_tiles=3)
-        self.allied_construction_yard = Building(self.allied_construction_yard_shp, grid_x=9, grid_y=3, width_tiles=3, height_tiles=3)
-        self.allied_refinary = Building(self.allied_refinary_shp, grid_x=12, grid_y=12, width_tiles=3, height_tiles=3)
-        
-        self.game_world.player_owner = 'Soviet'
-        self.conscript.owner = 'Soviet'
-        self.game_world.add_unit(self.conscript)
-        for identifier, owner, x, y in [('E2', 'Soviet', 4, 5), ('E2', 'Soviet', 5, 4),
-                                         ('E1', 'Allied', 10, 7), ('E1', 'Allied', 11, 7),
-                                         ('E1', 'Allied', 10, 8)]:
-            unit = self.create_demo_infantry(identifier, x, y)
-            unit.owner = owner
-            self.game_world.add_unit(unit)
-        self.game_world.add_building(self.reactor)
-        self.game_world.add_building(self.construction_yard)
-        self.game_world.add_building(self.allied_construction_yard)
-        self.game_world.add_building(self.allied_refinary)
-
-        for building, identifier, owner in [(self.reactor,'NAPOWR','Soviet'),
-                (self.construction_yard,'NACNST','Soviet'),
-                (self.allied_construction_yard,'GACNST','Allied'),
-                (self.allied_refinary,'GAREFN','Allied')]:
-            building.build_spec = self.build_specs.get(identifier.casefold())
-            building.owner = owner
-            if building.build_spec:
-                building.width_tiles,building.height_tiles = building.build_spec.foundation
-        if map_path is not None:
-            self.load_map(map_path)
-        country = 'Russians' if self.is_demo else self.map_data.ini.get_string(self.game_world.player_owner,'Country',self.game_world.player_owner)
-        self.game_state = BaseController(self.game_world,self.build_specs,self.building_factory,self.create_produced_unit,country)
-        if self.is_demo:
-            self.game_state.ore = {(x,y):500 for x,y in [(2,10),(2,11),(3,11),(3,12),(4,12),(4,13)]}
-
-        self.sidebar_ui = UIManager(self.assets, self.sidebar_pal.colors)
-        self.sidebar_ui.load_from_xml("data/sidebar_sov.xml")
-
-        self.debug_ui = UIManager(self.assets, self.sidebar_pal.colors)
-        # Retire the previous fake-power debug buttons.
-
-    
-    def load_map(self, path):
-        data = MapData.from_file(path)
-        self.map_data = data
-        atlas = TerrainAtlas(self.assets, data.theater)
-        world = World(data.rows, data.cols, None)
-        world.map.attach_terrain(data, atlas)
-        for raw_cell in data.terrain_objects:
-            if raw_cell in data.tiles:
-                world.map_markers.append((data.normalize(*raw_cell), (160,180,80)))
-        for placement in data.placements:
-            if placement.kind in ('Infantry','Units') or (placement.x, placement.y) not in data.tiles:
-                continue
-            cell = data.normalize(placement.x, placement.y)
-            if placement.kind == 'Structures':
-                try:
-                    building = self.building_factory.create(placement.identifier,*cell,placement.owner)
-                    if all(world.map.contains(c) for c in footprint(cell,building.build_spec.foundation)):
-                        building.health = max(0,min(building.max_health,building.max_health*placement.health//256))
-                        if building.health > 0:
-                            world.add_building(building)
-                        continue
-                except (KeyError,ValueError,FileNotFoundError) as exc:
-                    print(f'Map building {placement.identifier}: {exc}')
-                width, height = 1, 1
-                if self.type_registry:
-                    try:
-                        width, height = self.type_registry.get(placement.identifier).foundation
-                    except KeyError:
-                        pass
-                world.map.terrain_blocked.update((cell[0]+dx,cell[1]+dy)
-                                                  for dx in range(width) for dy in range(height))
-            world.map_markers.append((cell, (220,160,70)))
-        for placement in data.placements:
-            if placement.kind not in ('Infantry','Units') or (placement.x,placement.y) not in data.tiles:
-                continue
-            x,y = data.normalize(placement.x,placement.y)
-            if self.unit_factory and (x,y) not in world.map.terrain_blocked and not any(
-                    u.movement.cell == (x,y) for u in world.units):
-                try:
-                    unit = self.unit_factory.create(placement.identifier,x,y)
-                    unit.owner = placement.owner
-                    self.bind_weapons(unit)
-                    unit.health = max(0,min(unit.max_health,unit.max_health*placement.health//256))
-                    world.add_unit(unit)
-                    continue
-                except (KeyError, FileNotFoundError, NotImplementedError, ValueError) as exc:
-                    print(f'Map infantry {placement.identifier}: {exc}')
-            world.map_markers.append(((x,y),(220,160,70)))
-        for cell, value in data.overlays.items():
-            if value != 255:
-                world.map_markers.append((data.normalize(*cell),(140,160,200)))
-        owners = [u.owner for u in world.units+world.buildings if u.owner.casefold() not in ('neutral','special','')]
-        requested = data.ini.get_string('Basic','Player')
-        world.player_owner = requested or next(iter(owners),'Player')
-        for owner in owners:
-            for ally in data.ini.get_string(owner,'Allies').split(','):
-                if ally.strip():
-                    world.allies.add((owner.casefold(),ally.strip().casefold()))
-        self.game_world = world
-        start = next((data.normalize(*cell) for _,cell in sorted(data.waypoints.items())
-                      if cell in data.tiles), world.map.draw_order[len(world.map.draw_order)//2])
+        self.type_registry=TypeRegistry.load(self.assets,loose_dir=asset_dir,
+            rules_name='rulesmd.ini' if edition=='yr' else 'rules.ini',
+            art_name='artmd.ini' if edition=='yr' else 'art.ini')
+        self.weapon_registry=WeaponRegistry(self.type_registry.rules,self.type_registry.types.values())
+        print(f'Loaded {len(self.type_registry.types)} rules/art types ({edition})')
+        self.build_specs=catalog(self.type_registry)
+        self.is_demo=map_path is None
+        self.stock_skirmish=stock_skirmish or self.is_demo
+        self.map_data=None
+        if map_path:
+            source=Path(map_path)
+            raw=source.read_bytes() if source.is_file() else self.assets.get_file(map_path)
+            if not raw: raise FileNotFoundError(map_path)
+            self.map_data=MapData(raw)
+        theater=self.map_data.theater if self.map_data else 'TEMPERATE'
+        ext=THEATERS[theater][1]
+        def palette(name):
+            raw=self.assets.get_file(name)
+            if not raw or len(raw)<768: raise FileNotFoundError('Required palette: '+name)
+            return PalParser(raw).colors
+        self.sidebar_pal=palette('sidebar.pal')
+        self.unit_pal=palette('unit'+ext+'.pal')
+        self.unit_factory=UnitFactory(self.type_registry,self.assets,self.unit_pal)
+        self.building_factory=BuildingFactory(self.type_registry,self.assets,self.unit_pal,self.build_specs,strict=True,theater=theater)
+        atlas=TerrainAtlas(self.assets,theater,strict=True,edition=edition,loose_dir=asset_dir)
+        data=self.map_data or flat_terrain(atlas)
+        world=World(data.rows,data.cols,None)
+        world.map.attach_terrain(data,atlas)
+        self.game_world=world
+        stock_art=StockArt(self.assets,self.type_registry,self.unit_pal,ext)
+        ore={}
+        if self.map_data:
+            ore,missing=stock_art.attach(world,data)
+            if missing:
+                raise ValueError('Unsupported map art (no placeholders): '+'; '.join(missing[:12]))
+        if self.stock_skirmish:
+            if self.map_data:
+                starts=[data.normalize(*c) for _,c in sorted(data.waypoints.items()) if c in data.tiles]
+                if len(starts)<2: raise ValueError('Skirmish requires two valid waypoints')
+                starts=(starts[0],max(starts[1:],key=lambda c:abs(c[0]-starts[0][0])+abs(c[1]-starts[0][1])))
+                self.load_placements(data,neutral_only=True)
+            else:
+                starts=((4,4),(23,23))
+                overlay_types=self.type_registry.rules.section('OverlayTypes')
+                ore_id=next((v for v in overlay_types.values() if v.casefold()=='tib01'),None)
+                if not ore_id: raise ValueError('Missing TIB01 ore overlay definition')
+                frames=stock_art.sprite(ore_id)
+                frame=frames[min(5,len(frames)-1)]
+                for x,y in [(4,12),(5,12),(6,12),(7,12),(8,12),(22,19),(23,19),(24,19),(25,19),(26,19)]:
+                    ore[x,y]=500
+                    world.static_art.append(((x,y),frame,True))
+            world.player_owner='Soviet'
+            for owner,start in zip(('Soviet','Allied'),starts):
+                seed_side(world,self.building_factory,self.create_produced_unit,self.build_specs,owner,start,ore)
+            country=PROFILES['Soviet']['country']
+            start=starts[0]
+        else:
+            self.load_placements(data)
+            owners=[e.owner for e in world.units+world.buildings if e.owner.casefold() not in ('neutral','special','')]
+            requested=data.ini.get_string('Basic','Player')
+            world.player_owner=requested or next(iter(owners),'Player')
+            for owner in owners:
+                for ally in data.ini.get_string(owner,'Allies').split(','):
+                    if ally.strip(): world.allies.add((owner.casefold(),ally.strip().casefold()))
+            country=data.ini.get_string(world.player_owner,'Country',world.player_owner)
+            start=next((data.normalize(*c) for _,c in sorted(data.waypoints.items()) if c in data.tiles),world.map.draw_order[len(world.map.draw_order)//2])
+        self.game_state=BaseController(world,self.build_specs,self.building_factory,self.create_produced_unit,country,credits)
+        self.game_state.ore=ore
+        world.ore=ore
+        self.game_state.transport=Transport(self.game_state)
+        self.ai=None
+        self.result='playing'
+        if self.stock_skirmish:
+            h=self.game_state.house('Allied')
+            h.country=PROFILES['Allied']['country'];h.credits=credits
+            self.ai=StockAI(self.game_state,'Allied',attack_size)
+            world.intelligence=Intelligence()
+            world.intelligence.update(world)
+            world.visibility=world.intelligence.for_owner(world.player_owner)
         world.map.center_on(start,(max(1,self.screen.get_width()-168),self.screen.get_height()))
-        print(f'Loaded {data.name}: {len(data.tiles)} cells, {len(world.units)} mobile units; markers are placeholders')
+        for b in world.buildings:
+            print(f'Building {b.owner} {b.build_spec.id}: Power={b.build_spec.power}, Factory={b.build_spec.factory}')
+        print(f'Power: {self.game_state.player.power_output}/{self.game_state.player.power_drain}; TMP cells: {len(world.map.tiles)}')
+        self.sidebar_ui=UIManager(self.assets,self.sidebar_pal)
+        self.sidebar_ui.load_from_xml("data/sidebar_sov.xml")
+        self.debug_ui=UIManager(self.assets,self.sidebar_pal)
+
+    def load_placements(self,data,neutral_only=False):
+        world=self.game_world
+        for p in sorted(data.placements,key=lambda p:p.kind!='Structures'):
+            if neutral_only and p.owner.casefold() not in ('neutral','special'): continue
+            if (p.x,p.y) not in data.tiles: raise ValueError('Placement outside map: '+p.identifier)
+            x,y=data.normalize(p.x,p.y)
+            if p.kind=='Structures':
+                b=self.building_factory.create(p.identifier,x,y,p.owner)
+                if not all(world.map.contains(c) for c in footprint((x,y),b.build_spec.foundation)):
+                    raise ValueError('Invalid structure footprint: '+p.identifier)
+                b.health=max(0,min(b.max_health,b.max_health*p.health//256))
+                if b.health: world.add_building(b)
+            elif p.kind in ('Infantry','Units'):
+                u=self.create_produced_unit(p.identifier,x,y)
+                u.owner=p.owner
+                u.health=max(0,min(u.max_health,u.max_health*p.health//256))
+                if u.health: world.add_unit(u)
+            else: raise NotImplementedError('Unsupported map placement: '+p.kind+' '+p.identifier)
 
     def create_produced_unit(self, identifier, x, y):
-        if self.unit_factory is not None and identifier.casefold() in self.type_registry.types:
-            return self.bind_weapons(self.unit_factory.create(identifier,x,y),demo=self.is_demo)
-        if self.is_demo and identifier.casefold() == 'e2':
-            return self.bind_weapons(Unit(self.conscript_shp,x,y,walk_sequence=Sequence(8,6,6,10)),demo=True)
-        raise KeyError(identifier)
-
-    def bind_weapons(self, unit, demo=False):
-        if unit.unit_type is not None and self.weapon_registry is not None:
-            for name in (unit.unit_type.primary, unit.unit_type.secondary):
-                weapon = self.weapon_registry.get(name)
-                if weapon is not None and weapon not in unit.weapons:
-                    unit.weapons.append(weapon)
-        if demo and not unit.weapons:
-            unit.weapons.append(demo_weapon())
+        unit=self.unit_factory.create(identifier,x,y)
+        unit.kind='HARVESTER' if identifier.casefold() in ('harv','cmin') else identifier.upper()
+        unit.cargo=0
+        if unit.kind!='HARVESTER':
+            for name in (unit.unit_type.primary,unit.unit_type.secondary):
+                weapon=self.weapon_registry.get(name)
+                if weapon and weapon not in unit.weapons: unit.weapons.append(weapon)
         return unit
-
-    def create_demo_infantry(self, identifier, x, y):
-        if self.unit_factory is not None:
-            for candidate in dict.fromkeys((identifier, 'E2')):
-                try:
-                    return self.bind_weapons(self.unit_factory.create(candidate, x, y),demo=True)
-                except (KeyError, FileNotFoundError, NotImplementedError, ValueError) as exc:
-                    print(f'Cannot create {candidate}: {exc}')
-        return self.bind_weapons(Unit(self.conscript_shp, x, y, walk_sequence=Sequence(8, 6, 6, 10)),demo=True)
 
     def get_file_bytes(self, mix_data, filename):
         for k, v in mix_data.items():
@@ -272,8 +220,12 @@ class EngineCore:
             dy = (int(keys[pygame.K_UP])-int(keys[pygame.K_DOWN]))*500*dt
             if dx or dy:
                 self.game_world.map.pan(dx,dy,(max(1,self.screen.get_width()-168),self.screen.get_height()))
-        self.game_world.update(mouse_pos, is_ui_hovered, dt)
-        self.game_state.update(dt)
+        if self.result=='playing':
+            self.game_world.update(mouse_pos,is_ui_hovered,min(dt,.1))
+            self.game_state.update(min(dt,.1))
+            if self.ai:
+                self.ai.update(min(dt,.1))
+                self.result=match_result(self.game_world,'Soviet','Allied')
         self.sidebar_ui.update(dt, self.game_state)
         self.debug_ui.update(dt, self.game_state)
 
@@ -283,9 +235,6 @@ class EngineCore:
 
         # 渲染底层地图
         self.game_world.draw(self.screen)
-        for cell in self.game_state.ore:
-            sx,sy = self.game_world.map.grid_to_screen(*cell)
-            pygame.draw.circle(self.screen,(215,185,65),(int(sx),int(sy)),5,2)
         spec = self.game_state.player.ready_building()
         if self.game_state.placing and spec is not None:
             cell = self.game_world.map.screen_to_grid(*mouse_pos)
@@ -308,6 +257,9 @@ class EngineCore:
         self.sidebar_ui.draw(self.screen)
         self.debug_ui.draw(self.screen)
 
+        if self.result!='playing':
+            banner=self.font.render(self.result.upper()+' — ESC to exit',True,(255,230,90))
+            self.screen.blit(banner,banner.get_rect(center=(self.screen.get_width()//2,64)))
         pygame.display.flip()
 
     def run(self):
