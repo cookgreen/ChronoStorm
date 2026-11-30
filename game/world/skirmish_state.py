@@ -14,8 +14,11 @@ class MatchSettings:
     credits: int = 2500
     attack_size: int = 5
     ore_per_cell: int = 400
+    extended: bool = False
 
     def __post_init__(self):
+        if type(self.extended) is not bool:
+            raise ValueError('Invalid extended mode')
         for value, lo, hi in ((self.credits,500,20000),(self.attack_size,2,12),
                               (self.ore_per_cell,0,2000)):
             if type(value) is not int or not lo <= value <= hi:
@@ -28,7 +31,8 @@ def snapshot(world, economy, ai, settings):
     units = []
     for u in world.units:
         m = u.movement
-        units.append(dict(owner=u.owner, health=u.health, cell=m.cell,
+        units.append(dict(owner=u.owner, kind=getattr(u,'kind','RIFLE'), cargo=getattr(u,'cargo',0),
+            harvest_time=getattr(u,'harvest_time',0), transport_retry=getattr(u,'transport_retry',0), health=u.health, cell=m.cell,
             pos=(m.x,m.y), path=list(m.path), direction=m.direction,
             goal=u.goal, target=ids.get(id(u.attack_target)), cooldown=u.cooldown,
             chase_retry=u.chase_retry, wait_time=u.wait_time, facing=u.facing,
@@ -41,7 +45,8 @@ def snapshot(world, economy, ai, settings):
     return dict(version=1,settings=asdict(settings),units=units,buildings=buildings,
         houses=houses,ore=[[x,y,n] for (x,y),n in sorted(economy.ore.items())],
         raid=ai.raid_started,ai_elapsed=ai.elapsed,casualties=world.casualties,
-        destroyed=world.destroyed_buildings)
+        destroyed=world.destroyed_buildings,
+        explored=sorted(world.visibility.explored) if getattr(world,'visibility',None) else [])
 
 
 def save(path, data):
@@ -116,7 +121,15 @@ def restore(data, create_match, create_ai):
         world.add_building(b)
     for row in data['units']:
         start = cell(row['cell'])
-        u = economy.create_unit('RIFLE',*start)
+        kind = row.get('kind','RIFLE')
+        if kind not in ('RIFLE','TANK','HARVESTER') or (kind!='RIFLE' and not settings.extended):
+            raise ValueError('Invalid mobile type')
+        u = economy.create_unit(kind,*start)
+        u.cargo = integer(row.get('cargo',0),0,200)
+        if kind != 'HARVESTER' and u.cargo:
+            raise ValueError('Unexpected cargo')
+        u.harvest_time = num(row.get('harvest_time',0),0,.5)
+        u.transport_retry = num(row.get('transport_retry',0),0,1)
         u.owner = owner(row['owner'])
         u.health = integer(row['health'],1,u.max_health)
         m = u.movement
@@ -166,7 +179,7 @@ def restore(data, create_match, create_ai):
         h = economy.houses[key]
         h.credits = integer(row['credits'],0,1_000_000)
         h.mining_time = num(row['mining_time'],0,1)
-        if set(row['queues']) != set(h.queues):
+        if set(row['queues']) not in (set(h.queues),set(h.queues)-{'vehicle'}):
             raise ValueError('Invalid queues')
         for cat,jobs in row['queues'].items():
             if len(jobs)>5:
@@ -187,4 +200,7 @@ def restore(data, create_match, create_ai):
     ai.elapsed = num(data['ai_elapsed'],0,1)
     world.casualties = integer(data['casualties'],0,1_000_000)
     world.destroyed_buildings = integer(data['destroyed'],0,1_000_000)
+    if getattr(world,'visibility',None):
+        world.visibility.explored = {cell(c) for c in data.get('explored',[])}
+        world.visibility.update(world,world.player_owner)
     return world,economy,ai,settings
