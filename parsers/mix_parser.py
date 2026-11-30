@@ -128,10 +128,21 @@ class MixParser:
             file_id, offset, size = struct.unpack("=iII", index_data[start:end])
             self.files[file_id] = (body_start + offset, size)
 
-    def read_file(self, filename):
-        file_id = ra2_crc(filename)
+    def read_id(self,file_id,limit=None):
         if file_id not in self.files:
             return None
-        offset, size = self.files[file_id]
+        offset,size=self.files[file_id]
+        if limit is not None:
+            size=min(size,limit)
         self.stream.seek(offset)
-        return self.stream.read(size)
+        data=self.stream.read(size)
+        if len(data)!=size:
+            raise ValueError(f'Truncated MIX entry {file_id & 0xffffffff:08X}')
+        return data
+
+    def read_file(self, filename):
+        return self.read_id(ra2_crc(filename))
+
+    def close(self):
+        if self.stream is not None:
+            self.stream.close()
