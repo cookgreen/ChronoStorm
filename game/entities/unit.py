@@ -30,6 +30,13 @@ class Unit:
         self.selected = False
         self.pixel_offset_x = 0
         self.pixel_offset_y = 0
+        self.hull_heading = 0.0
+        self.turret_heading = 0.0
+        self.voxel_time = 0.0
+        self.barrel_elevation = 0
+        self.cloaked = bool(getattr(unit_type,'cloaked',False))
+        self.detector = bool(getattr(unit_type,'detector',False))
+        self.sight = getattr(unit_type,'sight',5)
 
     @property
     def grid_x(self):
@@ -62,7 +69,10 @@ class Unit:
         if dx or dy:
             angle = math.degrees(math.atan2(dx+dy, dx-dy))
             sector = int(((angle + 90) % 360 + 22.5) // 45) % 8
-            self.facing = (8-sector) % 8
+            if hasattr(self.shp,'image'):
+                self.turret_heading = ((8-sector)%8)*4
+            else:
+                self.facing = (8-sector) % 8
             self.current_frame = self.ready_sequence.frame(self.facing, 0, len(self.shp.frames))
 
     def update(self, dt, map_system, can_enter=None):
@@ -80,6 +90,15 @@ class Unit:
             angle = math.degrees(math.atan2(screen_dy * 2, screen_dx))
             sector = int(((angle + 90) % 360 + 22.5) // 45) % 8
             self.facing = (8 - sector) % 8
+        if hasattr(self.shp,'image'):
+            goal = self.facing*4
+            turn = (goal-self.hull_heading+16)%32-16
+            speed = max(1,getattr(self.unit_type,'turn_rate',5))*4*max(0,dt)
+            self.hull_heading = (self.hull_heading+max(-speed,min(speed,turn)))%32
+            if self.attack_target is None:
+                self.turret_heading = self.hull_heading
+            if moving or self.fire_time>0:
+                self.voxel_time += max(0,dt)
         self.animation_time = self.animation_time + max(0, dt) if moving else 0.0
         sequence = self.walk_sequence if moving and self.walk_sequence else self.ready_sequence
         self.current_frame = sequence.frame(self.facing, self.animation_time, len(self.shp.frames))
@@ -91,10 +110,15 @@ class Unit:
         x, y = map_system.grid_to_screen(self.grid_x, self.grid_y)
         return x + self.pixel_offset_x, y + self.pixel_offset_y
 
+    def sprite_image(self):
+        if hasattr(self.shp,'image'):
+            return self.shp.image(int(self.voxel_time*15),round(self.hull_heading),round(self.turret_heading),self.barrel_elevation)
+        return self.shp.frames[self.current_frame % len(self.shp.frames)]
+
     def sprite_rect(self, map_system):
         if not self.shp.frames:
             return None
-        image = self.shp.frames[self.current_frame % len(self.shp.frames)]
+        image = self.sprite_image()
         x, y = self.screen_position(map_system)
         return image.get_rect(midbottom=(x, y + map_system.tile_height // 2))
 
@@ -110,7 +134,7 @@ class Unit:
             x, y = self.screen_position(map_system)
             pygame.draw.ellipse(surface, (80, 255, 80),
                                 (int(x)-12, int(y)+3, 24, 12), 2)
-        image = self.shp.frames[self.current_frame % len(self.shp.frames)]
+        image = self.sprite_image()
         surface.blit(image, rect)
         if self.selected:
             pygame.draw.rect(surface, (80, 255, 80), rect.inflate(4, 4), 1)
