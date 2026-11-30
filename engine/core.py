@@ -30,7 +30,8 @@ from game.world.transport import Transport
 from game.world.stock_setup import StockSetup, valid_starts, assign_starts, faction_of, elimination, DIFFICULTIES, owner_color
 from pathlib import Path
 from engine.stock_audio import StockAudio
-from engine.camera import CameraController, minimap_view_polygon
+from engine.camera import CameraController
+from engine.radar import RadarRenderer
 
 class EngineCore:
     def __init__(self, map_path=None, edition='ra2', asset_dir='assets/mix',
@@ -56,6 +57,7 @@ class EngineCore:
         self.drag_start=None
         self.drag_additive=False
         self.camera=CameraController()
+        self.radar_renderer=RadarRenderer()
         self.preview_building=None
         self.preview_building_id=None
         self.font=pygame.font.SysFont("arial",18)
@@ -248,6 +250,10 @@ class EngineCore:
             if event.type==pygame.KEYDOWN and event.key==pygame.K_s and self.result=='playing':
                 self.game_world.stop_selected()
                 continue
+            if event.type==pygame.KEYDOWN and event.key==pygame.K_g and self.result=='playing':
+                self.game_state.set_action('rally')
+                self.drag_start=None
+                continue
             if event.type==pygame.KEYDOWN and event.key==pygame.K_HOME:
                 self.center_camera()
                 continue
@@ -266,14 +272,18 @@ class EngineCore:
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 self.running = False
             elif event.type == pygame.MOUSEBUTTONDOWN and not blocked:
-                if event.button == 1 and self.game_state.placing:
+                if event.button == 1 and self.game_state.action_mode:
+                    if self.result == 'playing':
+                        self.game_state.action_at(pos)
+                    self.drag_start = None
+                elif event.button == 1 and self.game_state.placing:
                     self.game_state.place(self.game_world.map.screen_to_grid(*pos))
                 elif event.button == 1:
                     self.drag_start = pos
                     self.drag_additive = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
                 elif event.button == 3:
-                    if self.game_state.placing:
-                        self.game_state.placing = False
+                    if self.game_state.placing or self.game_state.action_mode:
+                        self.game_state.cancel_action()
                     else:
                         if self.game_world.command_at(pos):
                             u=next((u for u in self.game_world.units if u.selected and u.unit_type),None)
@@ -331,6 +341,10 @@ class EngineCore:
 
         # 渲染底层地图
         self.game_world.draw(self.screen)
+        if self.game_state.action_mode == 'rally_target':
+            for b, cell in self.game_state.rally_points.values():
+                sx, sy = self.game_world.map.grid_to_screen(*cell)
+                pygame.draw.circle(self.screen, (80,230,110), (int(sx),int(sy)), 7, 2)
         spec = self.game_state.player.ready_building()
         if self.game_state.placing and spec is not None:
             cell = self.game_world.map.screen_to_grid(*mouse_pos)
@@ -358,25 +372,13 @@ class EngineCore:
         self.screen.blit(self.font.render(self.perf_text,True,(170,220,170)),(10,54))
         self.screen.blit(self.font.render(self.detail_text,True,(170,220,170)),(10,76))
         
-        camera_hint=self.font.render('Camera: edge scroll | Middle-drag | Arrow keys | Home: base',True,(175,190,180))
+        camera_hint=self.font.render('Camera: edge scroll | Middle-drag | Home: base | G: rally | Right-click: cancel',True,(175,190,180))
         self.screen.blit(camera_hint,(10,self.screen.get_height()-24))
         self.sidebar_ui.draw(self.screen)
         self.debug_ui.draw(self.screen)
         if self.radar_rect and self.game_state.has_radar:
-            r=self.radar_rect;world=self.game_world;m=world.map
-            pygame.draw.rect(self.screen,(8,20,14),r)
-            def dot(c,color):
-                x,y=c
-                pygame.draw.rect(self.screen,color,(r.x+int(x*r.width/m.cols),r.y+int(y*r.height/m.rows),max(1,r.width//m.cols),max(1,r.height//m.rows)))
-            for c in (world.visibility.explored if world.visibility else m.tiles): dot(c,(35,65,38))
-            for e in world.units+world.buildings:
-                if world.visibility is None or world.visibility.sees(e):
-                    dot((e.grid_x,e.grid_y),owner_color(e.owner) or (165,165,165))
-            polygon=minimap_view_polygon(m,tuple(self.viewport_rect()),r)
-            old_clip=self.screen.get_clip()
-            self.screen.set_clip(r)
-            pygame.draw.polygon(self.screen,(235,245,235),polygon,1)
-            self.screen.set_clip(old_clip)
+            self.radar_renderer.draw(self.screen, self.radar_rect, self.game_world,
+                                     self.viewport_rect())
 
         if self.result!='playing':
             banner=self.font.render(self.result.upper()+' — ESC to exit',True,(255,230,90))
