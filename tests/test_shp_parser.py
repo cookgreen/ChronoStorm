@@ -23,7 +23,7 @@ def make_shp(width, height, frames):
         x, y, fw, fh = row.get("crop", (0, 0, width, height))
         out.extend(struct.pack(
             "<HHHHI4sII", x, y, fw, fh, row["flags"],
-            row.get("color", b"\\0\\0\\0\\0"), 0, offset
+            row.get("color", b"\0\0\0\0"), 0, offset
         ))
     for row in frames:
         out.extend(row["payload"])
