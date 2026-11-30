@@ -9,6 +9,7 @@ def main():
     mode.add_argument('--menu', action='store_true', help='Open graphical skirmish setup')
     parser.add_argument('--stock-skirmish',action='store_true',help='Start original-art factions at two map waypoints')
     parser.add_argument('--extended',action='store_true',help='Enable vehicles, transport and fog in skirmish')
+    parser.add_argument('--music',help='Optional actual WAV/OGG filename from game assets')
     parser.add_argument('--edition',choices=['ra2','yr'],default='ra2')
     parser.add_argument('--assets',default='assets/mix',help='Original game MIX directory')
     parser.add_argument('--credits',type=int,default=2500,help='Starting credits per skirmish side')
@@ -31,7 +32,7 @@ def main():
         from engine.core import EngineCore
         print("Initializing ChronoStorm Engine...")
         engine = EngineCore(map_path=args.map_path,edition=args.edition,asset_dir=args.assets,
-            stock_skirmish=args.stock_skirmish,credits=args.credits,attack_size={'easy':8,'normal':5,'hard':3}[args.difficulty])
+            stock_skirmish=args.stock_skirmish,credits=args.credits,attack_size={'easy':8,'normal':5,'hard':3}[args.difficulty],music=args.music)
         engine.run()
 
 
