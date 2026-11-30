@@ -5,6 +5,24 @@ from game.world.formation import anchor_blocked
 from game.entities.animation import Sequence
 
 
+def voxel_heading_from_grid(dx, dy, tile_width=60, tile_height=30, forward_offset=0):
+    """Convert a grid-space direction into one of the VXL renderer's 32 screen headings."""
+    screen_x = (dx - dy) * tile_width / 2.0
+    screen_y = (dx + dy) * tile_height / 2.0
+    if abs(screen_x) + abs(screen_y) < 1e-9:
+        return None
+    angle = math.degrees(math.atan2(screen_y, screen_x))
+    return (round((angle + forward_offset) / 11.25) % 32)
+
+
+def approach_heading(current, target, max_steps):
+    delta = (target - current + 16.0) % 32.0 - 16.0
+    step = max(0.0, max_steps)
+    if abs(delta) <= step:
+        return float(target)
+    return (current + (step if delta > 0 else -step)) % 32.0
+
+
 class Unit:
     def __init__(self, shp_parser, grid_x, grid_y, walk_sequence=None,
                  ready_sequence=None, speed=2.0, unit_type=None):
@@ -80,7 +98,7 @@ class Unit:
             angle = math.degrees(math.atan2(dx+dy, dx-dy))
             sector = int(((angle + 90) % 360 + 22.5) // 45) % 8
             if hasattr(self.shp,'image'):
-                self.turret_heading = ((8-sector)%8)*4
+                self.turret_heading = voxel_heading_from_grid(dx,dy)
             else:
                 self.facing = (8-sector) % 8
             self.current_frame = self.ready_sequence.frame(self.facing, 0, len(self.shp.frames))
@@ -94,17 +112,21 @@ class Unit:
         if not self.movement.path:
             self.goal = None
         dx, dy = self.movement.direction
-        if moving and (dx or dy):
+        if moving and (dx or dy) and not hasattr(self.shp,'image'):
             screen_dx = (dx - dy) * map_system.tile_width / 2
             screen_dy = (dx + dy) * map_system.tile_height / 2
-            angle = math.degrees(math.atan2(screen_dy * 2, screen_dx))
+            angle = math.degrees(math.atan2(screen_dy, screen_dx))
             sector = int(((angle + 90) % 360 + 22.5) // 45) % 8
             self.facing = (8 - sector) % 8
         if hasattr(self.shp,'image'):
-            goal = self.facing*4
-            turn = (goal-self.hull_heading+16)%32-16
-            speed = max(1,getattr(self.unit_type,'turn_rate',5))*4*max(0,dt)
-            self.hull_heading = (self.hull_heading+max(-speed,min(speed,turn)))%32
+            if self.movement.path:
+                if self.movement.turn_rate:
+                    radians = math.radians(self.movement.heading)
+                    dx, dy = math.cos(radians), math.sin(radians)
+                target = voxel_heading_from_grid(dx, dy, map_system.tile_width, map_system.tile_height)
+                if target is not None:
+                    turn_rate = max(1, getattr(self.unit_type,'turn_rate',5)) * 2.0
+                    self.hull_heading = approach_heading(self.hull_heading, target, turn_rate*max(0,dt))
             if self.attack_target is None:
                 self.turret_heading = self.hull_heading
             if moving or self.fire_time>0 or getattr(self,'docking',False):
