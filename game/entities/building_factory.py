@@ -1,4 +1,5 @@
 """Building catalog and shared SHP factory, with a visible diagnostic fallback."""
+import struct
 from game.entities.building import Building
 from game.world.economy import BuildSpec
 from parsers.shp_parser import ShpParser
@@ -62,7 +63,7 @@ class BuildingFactory:
             data = next((d for n in names if (d:=self.assets.get_file(n+'.shp'))),None)
             try:
                 self.sprites[key] = ShpParser(data,self.palette) if data else None
-            except (ValueError,IndexError,EOFError):
+            except (ValueError,IndexError,EOFError,struct.error):
                 self.sprites[key] = None
         building = Building(self.sprites[key],x,y,*spec.foundation)
         building.build_spec = spec
