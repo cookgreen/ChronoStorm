@@ -1,6 +1,5 @@
 """Finite ore transport: harvest at a cell, carry cargo, unload at refinery."""
 from game.world.economy import footprint
-from game.world.pathfinding import find_path
 
 class Transport:
     def __init__(self,economy):
@@ -50,3 +49,10 @@ class Transport:
             for goal in sorted(goals,key=lambda c:(abs(c[0]-pos[0])+abs(c[1]-pos[1]),c)):
                 if goal!=pos and u.move_to(goal,w.map,blocked):
                     break
+            else:
+                if cargo and pos in docks:
+                    h.credits+=cargo;u.cargo=0
+                elif cargo:
+                    for dock in sorted(docks,key=lambda c:(abs(c[0]-pos[0])+abs(c[1]-pos[1]),c)):
+                        if dock!=pos and u.move_to(dock,w.map,blocked):
+                            break
