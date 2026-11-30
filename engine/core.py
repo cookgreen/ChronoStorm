@@ -316,6 +316,9 @@ class EngineCore:
         info_text = f"Selected: {sum(u.selected for u in self.game_world.units)} | Units: {len(self.game_world.units)} | Losses: {self.game_world.casualties}"
         text_surf = self.font.render(info_text, True, (255, 255, 255))
         self.screen.blit(text_surf, (10, 10))
+        state = self.game_state
+        power = self.font.render(f'Power: {state.player.power_output}/{state.player.power_drain} | Ore: {sum(state.ore.values())} | {state.message}', True, (220,220,220))
+        self.screen.blit(power,(10,32))
         
         self.sidebar_ui.draw(self.screen)
         self.debug_ui.draw(self.screen)
