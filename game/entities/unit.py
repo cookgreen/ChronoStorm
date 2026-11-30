@@ -86,7 +86,7 @@ class Unit:
         self.movement.update(dt, can_enter)
         self.fire_time = max(0.0, self.fire_time-max(0,dt))
         moving = previous != (self.grid_x, self.grid_y)
-        self.wait_time = self.wait_time + max(0, dt) if self.movement.path and not moving else 0.0
+        self.wait_time = self.wait_time + max(0, dt) if self.movement.path and self.movement.blocked else 0.0
         if not self.movement.path:
             self.goal = None
         dx, dy = self.movement.direction
@@ -149,10 +149,17 @@ class Unit:
                                 (int(x)-12, int(y)+3, 24, 12), 2)
         surface.blit(image, rect)
         if self.selected:
-            pygame.draw.rect(surface, (80, 255, 80), rect.inflate(4, 4), 1)
+            # SHP frames have transparent padding; select the actual sprite.
+            visible=image.get_bounding_rect(min_alpha=1).move(rect.x,rect.y).inflate(4,4)
+            if visible.width>4 and visible.height>4:
+                n=max(2,min(7,visible.width//3,visible.height//3))
+                for x,y,dx,dy in ((visible.left,visible.top,1,1),(visible.right-1,visible.top,-1,1),(visible.left,visible.bottom-1,1,-1),(visible.right-1,visible.bottom-1,-1,-1)):
+                    pygame.draw.line(surface,(80,255,80),(x,y),(x+dx*n,y))
+                    pygame.draw.line(surface,(80,255,80),(x,y),(x,y+dy*n))
         if self.selected or self.health < self.max_health:
             width = max(16, min(40, rect.width))
-            bar = pygame.Rect(rect.centerx-width//2, rect.top-6, width, 4)
+            art_bounds=image.get_bounding_rect(min_alpha=1).move(rect.x,rect.y)
+            bar = pygame.Rect(art_bounds.centerx-width//2, art_bounds.top-6, width, 4)
             pygame.draw.rect(surface, (45,45,45), bar)
             ratio = max(0, min(1, self.health/max(1,self.max_health)))
             pygame.draw.rect(surface, (70,210,70) if ratio > .5 else (230,165,45) if ratio > .25 else (220,55,55),
