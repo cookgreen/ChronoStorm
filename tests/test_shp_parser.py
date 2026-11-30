@@ -106,7 +106,7 @@ class ShpFormatTests(unittest.TestCase):
         self.assertEqual(ShpParser(data, self.palette).frames[0].get_at((0,0)).a, 0)
 
     def test_raw_frame_cannot_read_next_frame(self):
-        data = make_shp(4, 1, [frame(1, b"\\x07"), frame(1, bytes((1,2,3,4)))])
+        data = make_shp(4, 1, [frame(1, bytes((7,))), frame(1, bytes((1,2,3,4)))])
         with self.assertRaisesRegex(ValueError, "frame 0/2, format=1"):
             ShpParser(data, self.palette)
 
