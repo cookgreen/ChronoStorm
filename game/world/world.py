@@ -12,6 +12,8 @@ class World:
         self.buildings = []
         self.hovered_grid = (-1, -1)
         self.map_markers = []
+        self.static_art = []
+        self.ore = {}
         self.player_owner = 'Player'
         self.allies = set()
         self.shots = []
@@ -215,9 +217,20 @@ class World:
             
         # 根据 grid_x + grid_y 排序
         all_entities.sort(key=lambda e: e.grid_x + e.grid_y)
+        # Overlay/terrain sprites participate in the same depth order as actors.
+        visible_art=[(sum(c),c,frame) for c,frame,is_ore in self.static_art
+                     if (not is_ore or c in self.ore) and (self.visibility is None or c in self.visibility.visible)]
+        visible_art.sort(key=lambda e:e[0])
+        art_index=0
+        def draw_static(entry):
+            _,cell,frame=entry
+            sx,sy=self.map.grid_to_screen(*cell)
+            surface.blit(frame,frame.get_rect(midbottom=(sx,sy+15)))
 
         # 3. 按排序后的顺序逐个渲染
         for entity in all_entities:
+            while art_index<len(visible_art) and visible_art[art_index][0]<=entity.grid_x+entity.grid_y:
+                draw_static(visible_art[art_index]);art_index+=1
             if self.visibility is not None and not self.controllable(entity) and not self.visibility.sees(entity):
                 continue
             entity.draw(surface, self.map)
@@ -237,6 +250,7 @@ class World:
                 else:
                     color = (235,75,75)
                 pygame.draw.circle(surface,color,(int(sx),int(sy+9)),3)
+        for entry in visible_art[art_index:]: draw_static(entry)
         for shot,ttl in self.shots:
             if self.visibility is not None and not all((round(x),round(y)) in self.visibility.visible for x,y in (shot.start,shot.end)):
                 continue
