@@ -144,7 +144,7 @@ def can_place(cell, spec, contains, blocked, occupied, ore, own_cells, height_at
     cells = footprint(cell, spec.foundation)
     if not cells or not own_cells or any(not contains(c) for c in cells):
         return False
-    if cells & (blocked | occupied | set(ore)):
+    if any(c in blocked or c in occupied or c in ore for c in cells):
         return False
     if len({height_at(*c) for c in cells}) != 1:
         return False
