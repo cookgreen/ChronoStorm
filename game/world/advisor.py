@@ -17,7 +17,7 @@ def summarize(data):
         for b in data['buildings']:
             if b['owner']==owner and b['health']>0:
                 kind = b['type']
-                if kind not in ('YARD','POWER','BARRACKS','REFINERY','FACTORY'):
+                if kind not in ('YARD','POWER','BARRACKS','REFINERY','FACTORY','RADAR'):
                     raise ValueError('Unknown building type')
                 buildings[kind] = buildings.get(kind,0)+1
         h = data['houses'][owner.casefold()]
