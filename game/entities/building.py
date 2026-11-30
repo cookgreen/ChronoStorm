@@ -1,60 +1,123 @@
 import pygame
 
+
 class Building:
-    def __init__(self, shp_parser, grid_x, grid_y, width_tiles=2, height_tiles=2):
+    def __init__(self, shp_parser, grid_x, grid_y, width_tiles=2, height_tiles=2,
+                 buildup_frames=(), buildup_duration=3.0, animation_layers=()):
         self.shp = shp_parser
-        self.owner = 'Neutral'
+        self.owner = "Neutral"
         self.build_spec = None
         self.max_health = 400
         self.health = self.max_health
-        self.armor = 'wood'
+        self.armor = "wood"
         self.grid_x = grid_x
         self.grid_y = grid_y
         self.width_tiles = width_tiles
         self.height_tiles = height_tiles
-        self.current_frame = 0  # 默认第 0 帧是完好状态的静态建筑
+        self.current_frame = 0
         self.pixel_offset_x = 0
         self.pixel_offset_y = 0
-        self.animation_layers=[]
-        self.animation_time=0.0
+        self.animation_layers = list(animation_layers)
+        self.animation_time = 0.0
+        self.buildup_frames = tuple(buildup_frames)
+        self.buildup_duration = max(0.0, float(buildup_duration))
+        self.construction_elapsed = 0.0
+        self.is_constructing = False
+        self.house_powered = True
 
-    def update_art(self,dt):
-        self.animation_time+=max(0,dt)
+    def start_buildup(self):
+        if self.buildup_frames and self.buildup_duration > 0:
+            self.is_constructing = True
+            self.construction_elapsed = 0.0
+            self.animation_time = 0.0
+            return True
+        return False
+
+    def update_art(self, dt):
+        dt = max(0.0, dt)
+        if self.is_constructing:
+            self.construction_elapsed += dt
+            if self.construction_elapsed >= self.buildup_duration:
+                self.is_constructing = False
+                self.animation_time = 0.0
+            return
+        self.animation_time += dt
+
+    def anchor_screen(self, map_system):
+        """Bottom-most foundation cell is the common anchor for art and hit tests."""
+        base_x, base_y = map_system.grid_to_screen(self.grid_x, self.grid_y)
+        dx = (self.width_tiles - self.height_tiles) * map_system.tile_width // 2
+        dy = (self.width_tiles + self.height_tiles - 2) * map_system.tile_height // 2
+        return (base_x + dx + self.pixel_offset_x,
+                base_y + dy + self.pixel_offset_y)
+
+    def current_image(self):
+        if self.is_constructing and self.buildup_frames:
+            progress = min(0.999999, self.construction_elapsed / self.buildup_duration)
+            index = min(len(self.buildup_frames) - 1, int(progress * len(self.buildup_frames)))
+            return self.buildup_frames[index]
+        if self.shp is None or not self.shp.frames:
+            return None
+        return self.shp.frames[self.current_frame % len(self.shp.frames)]
+
+    def image_rect(self, map_system):
+        image = self.current_image()
+        if image is None:
+            return None
+        return image.get_rect(midbottom=self.anchor_screen(map_system))
 
     def hit_test(self, pos, map_system):
         cell = map_system.screen_to_grid(*pos)
-        if self.grid_x <= cell[0] < self.grid_x+self.width_tiles and self.grid_y <= cell[1] < self.grid_y+self.height_tiles:
+        if (self.grid_x <= cell[0] < self.grid_x + self.width_tiles and
+                self.grid_y <= cell[1] < self.grid_y + self.height_tiles):
             return True
-        if self.shp is None or not self.shp.frames:
-            return False
-        sx,sy = map_system.grid_to_screen(self.grid_x,self.grid_y)
-        rect = self.shp.frames[self.current_frame].get_rect(midbottom=(
-            sx+self.pixel_offset_x,sy+self.pixel_offset_y+self.height_tiles*map_system.tile_height//2))
-        return rect.collidepoint(pos)
+        rect = self.image_rect(map_system)
+        return rect is not None and rect.collidepoint(pos)
+
+    def _draw_layer(self, surface, track, anchor):
+        if track.powered_light and not self.house_powered:
+            return
+        image = track.image_at(self.animation_time)
+        if image is None:
+            return
+        x = anchor[0] + track.offset_x
+        y = anchor[1] + track.offset_y
+        surface.blit(image, image.get_rect(midbottom=(x, y)))
 
     def draw(self, surface, map_system):
         if self.shp is None or not self.shp.frames:
-            for x in range(self.grid_x,self.grid_x+self.width_tiles):
-                for y in range(self.grid_y,self.grid_y+self.height_tiles):
-                    sx,sy = map_system.grid_to_screen(x,y)
-                    points = [(sx,sy-15),(sx+30,sy),(sx,sy+15),(sx-30,sy)]
-                    pygame.draw.polygon(surface,(95,95,105),points)
-                    pygame.draw.polygon(surface,(180,180,195),points,1)
+            for x in range(self.grid_x, self.grid_x + self.width_tiles):
+                for y in range(self.grid_y, self.grid_y + self.height_tiles):
+                    sx, sy = map_system.grid_to_screen(x, y)
+                    points = [(sx, sy-15), (sx+30, sy), (sx, sy+15), (sx-30, sy)]
+                    pygame.draw.polygon(surface, (95, 95, 105), points)
+                    pygame.draw.polygon(surface, (180, 180, 195), points, 1)
             return
-            
-        image = self.shp.frames[self.current_frame]
-        
-        # 获取建筑左上角锚点格子的屏幕坐标
-        base_x, base_y = map_system.grid_to_screen(self.grid_x, self.grid_y)
-        
-        # 【核心修正】：多格建筑的渲染锚点
-        # 等距视角下，2x2 建筑的视觉中心，正好在它左上角格子往下偏移一定高度的地方
-        # 我们把图像的 midbottom 对齐到建筑占地的最下方
-        anchor_x = base_x + self.pixel_offset_x
-        anchor_y = base_y + self.pixel_offset_y + (self.height_tiles * map_system.tile_height // 2)
-        
-        rect = image.get_rect(midbottom=(anchor_x, anchor_y))
-        surface.blit(image, rect)
-        for frames,rate,dx,dy in self.animation_layers:
-            frame=frames[int(self.animation_time*rate)%len(frames)]
-            surface.blit(frame,frame.get_rect(midbottom=(anchor_x+dx,anchor_y+dy)))
+
+        anchor = self.anchor_screen(map_system)
+        if self.is_constructing:
+            image = self.current_image()
+            if image is not None:
+                surface.blit(image, image.get_rect(midbottom=anchor))
+            return
+
+        # Positive ZAdjust is behind the structure; negative is in front.
+        for track in self.animation_layers:
+            if track.z_adjust > 0 and (not track.powered or self.house_powered):
+                self._draw_layer(surface, track, anchor)
+
+        image = self.current_image()
+        if image is not None:
+            surface.blit(image, image.get_rect(midbottom=anchor))
+
+        for track in self.animation_layers:
+            if track.z_adjust <= 0 and (not track.powered or self.house_powered):
+                self._draw_layer(surface, track, anchor)
+
+    def draw_ghost(self, surface, map_system, valid=True):
+        if self.shp is None or not self.shp.frames:
+            return
+        image = self.shp.frames[0].copy()
+        tint = (110, 255, 130, 160) if valid else (255, 90, 90, 160)
+        image.fill(tint, special_flags=pygame.BLEND_RGBA_MULT)
+        surface.blit(image, image.get_rect(midbottom=self.anchor_screen(map_system)))
