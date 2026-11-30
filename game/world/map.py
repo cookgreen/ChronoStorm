@@ -168,7 +168,7 @@ class IsometricMap:
             return self._draw_terrain(surface,visibility)
         # Terrain is static: rebuild only if camera, viewport or fog changes.
         fog_version=None if visibility is None else getattr(visibility,'version',0)
-        key=(surface.get_size(),self.offset_x,self.offset_y,fog_version)
+        key=(surface.get_size(),round(self.offset_x),round(self.offset_y),fog_version)
         if key!=self._terrain_cache_key:
             layer=pygame.Surface(surface.get_size(),pygame.SRCALPHA)
             self._draw_terrain(layer,visibility)
