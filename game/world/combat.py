@@ -136,6 +136,8 @@ def combat_step(units, dt, allies=(), buildings=(), can_see=None):
     targets = live + [b for b in buildings if b.health > 0]
     can_see = can_see or (lambda owner,target: True)
     pending = []
+    # Neutral scenery cannot be attacked under the current hostility rules.
+    hostile_targets=[v for v in targets if v.owner.casefold() not in ('neutral','special','')]
     for u in live:
         u.cooldown = max(0.0, u.cooldown-max(0,dt))
         target = u.attack_target
@@ -144,9 +146,14 @@ def combat_step(units, dt, allies=(), buildings=(), can_see=None):
         if u.movement.path or u.cooldown > 1e-9 or not u.weapons:
             continue
         if target is None:
-            candidates = [v for v in targets if hostile(u,v,allies) and can_see(u.owner,v) and any(
-                in_range(w,distance(u,v)) for w in available_weapons(u,v))]
-            target = min(candidates,key=lambda v:distance(u,v),default=None)
+            best_distance=float('inf')
+            max_range=max(w.range for w in u.weapons)
+            for v in hostile_targets:
+                if not hostile(u,v,allies): continue
+                d=distance(u,v)
+                if d>max_range or d>=best_distance: continue
+                if any(in_range(w,d) for w in available_weapons(u,v)) and can_see(u.owner,v):
+                    target=v;best_distance=d
         if target is None:
             continue
         d = distance(u,target)
