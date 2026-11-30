@@ -31,34 +31,50 @@ def tile_names(ini, extension):
 
 
 class TerrainAtlas:
-    def __init__(self, assets, theater):
+    def __init__(self, assets, theater, strict=False, edition='ra2', loose_dir='assets/ini'):
         self.assets = assets
+        self.strict = strict
         self.names = []
         self.palette = []
         self.templates = {}
         self.surfaces = {}
         try:
             ini_name, ext, pal_name = THEATERS[theater]
-            self.names = tile_names(IniParser.load(ini_name, assets), ext)
+            candidates = [ini_name]
+            if edition == 'yr' and ini_name in ('temperat.ini','snow.ini','urban.ini'):
+                candidates.insert(0,ini_name[:-4]+'md.ini')
+            for candidate in candidates:
+                try:
+                    ini = IniParser.load(candidate, assets, loose_dir)
+                    break
+                except FileNotFoundError:
+                    if candidate == candidates[-1]: raise
+            self.names = tile_names(ini, ext)
             data = assets.get_file(pal_name)
             if not data or len(data) < 768:
                 raise FileNotFoundError(pal_name)
             self.palette = PalParser(data).colors
         except (KeyError, FileNotFoundError, ValueError) as exc:
+            if strict: raise ValueError(f'Theater resources unavailable: {theater}: {exc}') from exc
             print(f'Theater resources unavailable: {exc}; using diagnostic terrain')
 
     def cell(self, index, sub):
         if not self.palette or not 0 <= index < len(self.names):
+            if self.strict: raise ValueError(f'Unknown terrain tile index {index}')
             return None
         if index not in self.templates:
             data = self.assets.get_file(self.names[index])
             try:
+                if not data and self.strict: raise FileNotFoundError(self.names[index])
                 self.templates[index] = TmpParser(data) if data else None
             except ValueError as exc:
+                if self.strict: raise ValueError(f'{self.names[index]}: {exc}') from exc
                 print(f'{self.names[index]}: {exc}')
                 self.templates[index] = None
         template = self.templates[index]
-        return template.cells[sub] if template and 0 <= sub < len(template.cells) else None
+        cell = template.cells[sub] if template and 0 <= sub < len(template.cells) else None
+        if cell is None and self.strict: raise ValueError(f'Missing subtile {sub} in {self.names[index]}')
+        return cell
 
     def images(self, index, sub):
         key = index, sub
