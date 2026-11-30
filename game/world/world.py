@@ -1,5 +1,5 @@
 import pygame
-from collections import deque
+from collections import deque, Counter
 from math import hypot
 from game.world.combat import combat_step, hostile, available_weapons, in_range, distance, target_distance
 from game.world.map import IsometricMap
@@ -100,6 +100,9 @@ class World:
         m = unit.movement
         if (m.x,m.y) != m.cell or unit.chase_retry > 0:
             return
+        # Retain a usable firing route instead of recomputing BFS/A* every half-second.
+        if m.path and unit.wait_time < .5 and any(in_range(w,target_distance(*m.path[-1],target)) for w in available_weapons(unit,target)):
+            return
         unit.chase_retry = .5
         occupied = blocked | self.occupied_by_others(unit)
         cell = self.firing_cell(unit,target,anchor_blocked(occupied,self.map.cols,self.map.rows,unit.movement.footprint))
@@ -157,7 +160,11 @@ class World:
             self.intelligence.update(self)
         self.units[:] = [u for u in self.units if u.health > 0]
         building_cells={(x,y) for b in self.buildings for x in range(b.grid_x,b.grid_x+b.width_tiles) for y in range(b.grid_y,b.grid_y+b.height_tiles)}
+        reservations=Counter(c for u in self.units for c in occupied_cells(u.movement))
         for unit in self.units:
+            for c in occupied_cells(unit.movement):
+                reservations[c]-=1
+                if reservations[c]<=0: del reservations[c]
             terrain=self.map.blocked_for(unit)
             if unit.attack_target is not None:
                 self.prepare_attack(unit,dt,terrain | building_cells)
@@ -167,8 +174,9 @@ class World:
                 unit.move_to(unit.goal, self.map, terrain | building_cells | self.occupied_by_others(unit))
                 unit.wait_time = 0.0
             def can_enter(start, end):
-                return footprint_segment_clear(start,end,unit.movement.footprint,self.map.cols,self.map.rows,terrain,building_cells,self.occupied_by_others(unit))
+                return footprint_segment_clear(start,end,unit.movement.footprint,self.map.cols,self.map.rows,terrain,building_cells,reservations)
             unit.update(dt, self.map, can_enter)
+            reservations.update(occupied_cells(unit.movement))
         self.shots = [(shot,ttl-dt) for shot,ttl in self.shots if ttl > dt]
         self.shots.extend((shot,.12) for shot in combat_step(self.units,dt,self.allies,self.buildings,self.intelligence.sees if self.intelligence is not None else None))
         dead = [u for u in self.units if u.health <= 0]
