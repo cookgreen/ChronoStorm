@@ -26,13 +26,17 @@ from game.world.stock_art import StockArt
 from game.world.terrain import THEATERS
 from game.world.visibility import Intelligence
 from game.world.transport import Transport
-from game.world.skirmish import match_result
+from game.world.stock_setup import StockSetup, valid_starts, assign_starts, faction_of, elimination, DIFFICULTIES, owner_color
 from pathlib import Path
 from engine.stock_audio import StockAudio
 
 class EngineCore:
     def __init__(self, map_path=None, edition='ra2', asset_dir='assets/mix',
-                 stock_skirmish=False, credits=10000, attack_size=5, music=None):
+                 stock_skirmish=False, credits=10000, attack_size=5, music=None, setup=None):
+        if setup is None:
+            setup=StockSetup(credits=credits,difficulty=next((k for k,v in DIFFICULTIES.items() if v==attack_size),'normal'))
+        credits=setup.credits
+        attack_size=DIFFICULTIES[setup.difficulty]
         pygame.init()
         win_cfg=game_config.settings["window"]
         self.screen=pygame.display.set_mode((win_cfg["width"],win_cfg["height"]),pygame.FULLSCREEN)
@@ -86,12 +90,10 @@ class EngineCore:
                 raise ValueError('Unsupported map art (no placeholders): '+'; '.join(missing[:12]))
         if self.stock_skirmish:
             if self.map_data:
-                starts=[data.normalize(*c) for _,c in sorted(data.waypoints.items()) if c in data.tiles]
-                if len(starts)<2: raise ValueError('Skirmish requires two valid waypoints')
-                starts=(starts[0],max(starts[1:],key=lambda c:abs(c[0]-starts[0][0])+abs(c[1]-starts[0][1])))
+                starts=valid_starts(data)
                 self.load_placements(data,neutral_only=True)
             else:
-                starts=((4,4),(23,23))
+                starts={0:(4,4),1:(23,23)}
                 overlay_types=self.type_registry.rules.section('OverlayTypes')
                 ore_id=next((v for v in overlay_types.values() if v.casefold()=='tib01'),None)
                 if not ore_id: raise ValueError('Missing TIB01 ore overlay definition')
@@ -100,11 +102,13 @@ class EngineCore:
                 for x,y in [(4,12),(5,12),(6,12),(7,12),(8,12),(22,19),(23,19),(24,19),(25,19),(26,19)]:
                     ore[x,y]=500
                     world.static_art.append(((x,y),frame,True))
-            world.player_owner='Soviet'
-            for owner,start in zip(('Soviet','Allied'),starts):
+            max_players=data.ini.get_int('Basic','MaxPlayer',8) if self.map_data else 2
+            roster=assign_starts(starts,setup,max_players)
+            world.player_owner=setup.faction
+            for owner,start in roster:
                 seed_side(world,self.building_factory,self.create_produced_unit,self.build_specs,owner,start,ore)
-            country=PROFILES['Soviet']['country']
-            start=starts[0]
+            country=PROFILES[setup.faction]['country']
+            start=roster[0][1]
         else:
             self.load_placements(data)
             owners=[e.owner for e in world.units+world.buildings if e.owner.casefold() not in ('neutral','special','')]
@@ -124,12 +128,16 @@ class EngineCore:
         self.game_state.ore=ore
         world.ore=ore
         self.game_state.transport=Transport(self.game_state)
-        self.ai=None
+        self.ai=[]
+        self.opponents=[]
         self.result='playing'
         if self.stock_skirmish:
-            h=self.game_state.house('Allied')
-            h.country=PROFILES['Allied']['country'];h.credits=credits
-            self.ai=StockAI(self.game_state,'Allied',attack_size)
+            self.opponents=[owner for owner,_ in roster[1:]]
+            for owner in self.opponents:
+                h=self.game_state.house(owner)
+                h.country=PROFILES[faction_of(owner)]['country'];h.credits=credits
+                h.prerequisite_groups=groups
+                self.ai.append(StockAI(self.game_state,owner,attack_size))
             world.intelligence=Intelligence()
             world.intelligence.update(world)
             world.visibility=world.intelligence.for_owner(world.player_owner)
@@ -243,8 +251,8 @@ class EngineCore:
             self.game_world.update(mouse_pos,is_ui_hovered,min(dt,.1))
             self.game_state.update(min(dt,.1))
             if self.ai:
-                self.ai.update(min(dt,.1))
-                self.result=match_result(self.game_world,'Soviet','Allied')
+                for ai in self.ai: ai.update(min(dt,.1))
+                self.result=elimination(self.game_world,self.game_world.player_owner,self.opponents)
         self.sidebar_ui.update(dt, self.game_state)
         self.debug_ui.update(dt, self.game_state)
 
@@ -284,7 +292,7 @@ class EngineCore:
             for c in (world.visibility.explored if world.visibility else m.tiles): dot(c,(35,65,38))
             for e in world.units+world.buildings:
                 if world.visibility is None or world.visibility.sees(e):
-                    dot((e.grid_x,e.grid_y),(240,70,60) if world.controllable(e) else (70,160,240))
+                    dot((e.grid_x,e.grid_y),owner_color(e.owner) or (165,165,165))
 
         if self.result!='playing':
             banner=self.font.render(self.result.upper()+' — ESC to exit',True,(255,230,90))
