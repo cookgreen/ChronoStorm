@@ -7,6 +7,7 @@ from game.world.skirmish import scenario_specs, match_result, SkirmishAI
 from game.world.combat import demo_weapon
 from game.entities.unit import Unit
 from game.entities.building import Building
+from game.world.skirmish_state import MatchSettings, snapshot, save, load, restore
 
 
 class PlaceholderFactory:
@@ -21,7 +22,7 @@ class PlaceholderFactory:
         return b
 
 
-def create_match():
+def create_match(settings=MatchSettings()):
     world = World(18,18,None,offset_x=550,offset_y=100)
     world.player_owner = 'Player'
     specs = scenario_specs()
@@ -48,22 +49,22 @@ def create_match():
             unit = create_unit('RIFLE',*cell)
             unit.owner = owner
             world.add_unit(unit)
-    economy = BaseController(world,specs,factory,create_unit,credits=2500)
-    economy.house('Computer').credits = 2500
-    economy.ore = {cell:400 for cell in [(1,7),(2,7),(3,7),(4,7),(5,7),
-                                       (12,10),(13,10),(14,10),(15,10),(16,10)]}
+    economy = BaseController(world,specs,factory,create_unit,credits=settings.credits)
+    economy.house('Computer').credits = settings.credits
+    economy.ore = {cell:settings.ore_per_cell for cell in [(1,7),(2,7),(3,7),(4,7),(5,7),
+                                       (12,10),(13,10),(14,10),(15,10),(16,10)] if settings.ore_per_cell > 0}
     return world,economy
 
 
-def run():
+def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
     pygame.init()
     screen = pygame.display.set_mode((1280,800))
     pygame.display.set_caption('ChronoStorm - Stage 08 Skirmish')
     clock = pygame.time.Clock()
     font = pygame.font.SysFont('arial',18)
     large = pygame.font.SysFont('arial',48,bold=True)
-    world,economy = create_match()
-    ai = SkirmishAI(economy,'Computer')
+    world,economy = create_match(settings)
+    ai = SkirmishAI(economy,'Computer',settings.attack_size)
     result = 'playing'
     drag = None
     additive = False
@@ -89,9 +90,24 @@ def run():
         for event in pygame.event.get():
             if event.type == pygame.QUIT or (event.type==pygame.KEYDOWN and event.key==pygame.K_ESCAPE):
                 running=False
+            elif event.type==pygame.KEYDOWN and event.key==pygame.K_F5 and result=='playing':
+                try:
+                    save(save_path,snapshot(world,economy,ai,settings))
+                    economy.message='Checkpoint saved'
+                except (OSError,ValueError,TypeError) as exc:
+                    economy.message='Save failed: '+str(exc)
+            elif event.type==pygame.KEYDOWN and event.key==pygame.K_F9:
+                try:
+                    world,economy,ai,settings=restore(load(save_path),create_match,SkirmishAI)
+                    result=match_result(world,'Player','Computer')
+                    economy.message='Checkpoint loaded'
+                    drag=None
+                    accumulator=0.0
+                except (OSError,ValueError,TypeError,KeyError,IndexError,OverflowError) as exc:
+                    economy.message='Load failed: '+str(exc)
             elif event.type==pygame.KEYDOWN and event.key==pygame.K_r and result!='playing':
-                world,economy=create_match()
-                ai=SkirmishAI(economy,'Computer')
+                world,economy=create_match(settings)
+                ai=SkirmishAI(economy,'Computer',settings.attack_size)
                 result='playing'
                 drag=None
                 accumulator=0.0
@@ -178,7 +194,7 @@ def run():
             q=h.queues[category]
             label(f'{category}: {int(q[0].progress*100)}%' if q else category+': idle',(1110,550+i*28))
         label(economy.message,(12,760))
-        label('Left drag: select | Right click: move/attack | Esc: quit',(12,12))
+        label('Left drag: select | Right click: move/attack | F5 save | F9 load | Esc quit',(12,12))
         if result!='playing':
             shade=pygame.Surface(screen.get_size(),pygame.SRCALPHA)
             shade.fill((0,0,0,175))
