@@ -34,7 +34,7 @@
 
 **30 November 2026 — Stage 10.2 rendering and interaction restoration**
 
-- Corrected TS/RA2 SHP frame flags: transparency (`0x02`) is separate from RLE-Zero (`0x04`); added bounded per-row RLE decoding and palette-index transparency handling.
+- Corrected TS/RA2 SHP decoding: retail low-byte formats 0/1 (raw), 2 (literal scanlines), and 3 (RLE-Zero); bounded each frame payload and added crop/offset diagnostics. This supersedes the earlier experimental 0x02/0x04 flag interpretation.
 - Added heuristic pairing of second-half SHP shadow frames with their corresponding color frames.
 - Added Art.ini animation tracks with `Start`, `End`, `LoopStart`, `LoopEnd`, `LoopCount` and frame-per-minute `Rate` timing, plus active-animation power and Z-order handling.
 - Added construction `Buildup` SHP loading and a timed construction state. Newly placed buildings stay offline until their buildup completes; buildings without available buildup art still complete immediately.

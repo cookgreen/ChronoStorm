@@ -20,7 +20,10 @@ class StockArt:
             for filename in names:
                 raw=self.assets.get_file(filename)
                 if raw:
-                    frames=ShpParser(raw,self.palette).frames
+                    try:
+                        frames=ShpParser(raw,self.palette).frames
+                    except ValueError as exc:
+                        raise ValueError(f'{filename}: {exc}') from exc
                     if frames:
                         self.cache[key]=frames
                         break

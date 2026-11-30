@@ -1,8 +1,9 @@
 """Decoder for Westwood TS/RA2 8-bit SHP sprites.
 
-The frame flags are blitter flags, not a generic compression enum:
-0x02 = transparency, 0x04 = per-line RLE-Zero.  RA2 shadow frames,
-when present, occupy the second half of an even-sized frame set.
+Retail TS/RA2 frame storage is selected by the low format byte:
+0/1 = raw pixels, 2 = length-prefixed literal scanlines, 3 = RLE-Zero.
+The remaining three bytes can contain legacy padding/flags.
+RA2 shadow frames may occupy the second half of an even-sized frame set.
 """
 import io
 import struct
@@ -11,8 +12,10 @@ import pygame
 
 
 class ShpParser:
-    HAS_TRANSPARENCY = 0x02
-    USES_RLE = 0x04
+    RAW_OPAQUE = 0
+    RAW = 1
+    SCANLINE = 2
+    RLE_ZERO = 3
     MAX_DIMENSION = 4096
     MAX_FRAMES = 4096
 
@@ -48,32 +51,45 @@ class ShpParser:
             if len(raw) != 24:
                 raise ValueError("Truncated SHP frame header")
             x, y, fw, fh = struct.unpack_from("<HHHH", raw, 0)
-            flags = struct.unpack_from("<I", raw, 8)[0]
+            flags = raw[8]
             color = tuple(raw[12:15])
             offset = struct.unpack_from("<I", raw, 20)[0]
             if x + fw > width or y + fh > height:
                 raise ValueError("SHP frame crop exceeds canvas")
             if fw > self.MAX_DIMENSION or fh > self.MAX_DIMENSION:
                 raise ValueError("SHP frame exceeds dimension limit")
-            if flags & self.USES_RLE and not flags & self.HAS_TRANSPARENCY:
-                raise ValueError("SHP RLE frame lacks transparency flag")
-            if offset and (offset < table_end or offset >= len(data_bytes)):
+            if fw and fh and offset and flags not in (0, 1, 2, 3):
+                raise ValueError(f"Unsupported SHP frame format {flags:#04x}")
+            if offset and fw and fh and (offset < table_end or offset >= len(data_bytes)):
                 raise ValueError("SHP frame data offset is out of range")
             headers.append((x, y, fw, fh, flags, color, offset))
 
+        # Limit each frame to its own payload; never consume a following frame
+        # to make a malformed frame appear valid. Shared offsets are permitted.
+        offsets = sorted({row[6] for row in headers if row[2] and row[3] and row[6]})
+        ends = dict(zip(offsets, offsets[1:] + [len(data_bytes)]))
         decoded = []
-        for x, y, fw, fh, flags, color, offset in headers:
+        for number, (x, y, fw, fh, flags, color, offset) in enumerate(headers):
             self.frame_colors.append(color)
             if fw == 0 or fh == 0 or offset == 0:
+                # Empty frames remain transparent, regardless of unused format bytes.
                 pixels = bytes(fw * fh)
+                flags = self.RAW
             else:
-                stream.seek(offset)
-                if flags & self.USES_RLE:
-                    pixels = self._decompress_rle_data(stream, fw, fh)
-                else:
-                    pixels = stream.read(fw * fh)
-                    if len(pixels) != fw * fh:
-                        raise ValueError("Truncated uncompressed SHP frame")
+                limit = ends[offset]
+                payload = io.BytesIO(data_bytes[offset:limit])
+                try:
+                    if flags == self.RLE_ZERO:
+                        pixels = self._decompress_rle_data(payload, fw, fh)
+                    elif flags == self.SCANLINE:
+                        pixels = self._decode_literal_rows(payload, fw, fh)
+                    else:
+                        pixels = payload.read(fw * fh)
+                        if len(pixels) != fw * fh:
+                            raise ValueError("Truncated uncompressed SHP frame")
+                except ValueError as exc:
+                    raise ValueError(f"frame {number}/{count}, format={flags}, "
+                                     f"crop={fw}x{fh}, offset={offset}, span={limit-offset}: {exc}") from exc
             decoded.append((x, y, fw, fh, flags, pixels))
 
         self.source_frame_count = count
@@ -102,7 +118,7 @@ class ShpParser:
         first_has_color = any(any(value > 1 for value in row[5]) for row in first)
         shadow_has_ink = any(1 in row[5] for row in second)
         shadow_only = all(
-            (row[4] & cls.HAS_TRANSPARENCY) and
+            row[4] != cls.RAW_OPAQUE and
             all(value in (0, 1) for value in row[5])
             for row in second
         )
@@ -111,7 +127,7 @@ class ShpParser:
     def _make_color(self, row, canvas_width, canvas_height):
         x, y, width, height, flags, pixels = row
         surface = pygame.Surface((canvas_width, canvas_height), pygame.SRCALPHA)
-        transparent = bool(flags & self.HAS_TRANSPARENCY)
+        transparent = flags != self.RAW_OPAQUE
         for py in range(height):
             base = py * width
             for px in range(width):
@@ -131,6 +147,23 @@ class ShpParser:
                 if pixels[base + px] == 1:
                     surface.set_at((x + px, y + py), (0, 0, 0, 112))
         return surface
+
+    @staticmethod
+    def _decode_literal_rows(stream, frame_width, frame_height):
+        """Decode format 2: row length includes its own two-byte header."""
+        output = bytearray()
+        for _ in range(frame_height):
+            header = stream.read(2)
+            if len(header) != 2:
+                raise ValueError("Truncated literal scanline header")
+            length = struct.unpack("<H", header)[0] - 2
+            if length != frame_width:
+                raise ValueError("Invalid literal scanline width")
+            row = stream.read(length)
+            if len(row) != length:
+                raise ValueError("Truncated literal scanline")
+            output.extend(row)
+        return bytes(output)
 
     @staticmethod
     def _decompress_rle_data(stream, frame_width, frame_height):

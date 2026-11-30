@@ -43,17 +43,17 @@ class ShpFormatTests(unittest.TestCase):
         pygame.init()
         self.palette = [(i, i, i, 255) for i in range(256)]
 
-    def test_transparency_flag_does_not_mean_rle(self):
-        data = make_shp(2, 1, [frame(0x02, bytes((0, 7)))])
+    def test_raw_format_one_transparency(self):
+        data = make_shp(2, 1, [frame(1, bytes((0, 7)))])
         sprite = ShpParser(data, self.palette)
         self.assertEqual(len(sprite.frames), 1)
         self.assertEqual(sprite.frames[0].get_at((0, 0)).a, 0)
         self.assertEqual(sprite.frames[0].get_at((1, 0)).r, 7)
 
-    def test_rle_flag_is_0x04_and_rows_include_length(self):
+    def test_retail_format_three_rle_rows_include_length(self):
         # One row: two transparent pixels, then palette indices 5 and 6.
         encoded = struct.pack("<H", 6) + bytes((0, 2, 5, 6))
-        data = make_shp(4, 1, [frame(0x06, encoded)])
+        data = make_shp(4, 1, [frame(3, encoded)])
         sprite = ShpParser(data, self.palette)
         image = sprite.frames[0]
         self.assertEqual([image.get_at((x, 0)).a for x in range(4)], [0, 0, 255, 255])
@@ -67,10 +67,10 @@ class ShpFormatTests(unittest.TestCase):
 
     def test_second_half_shadow_frames_are_paired_under_color(self):
         data = make_shp(2, 1, [
-            frame(0x02, bytes((2, 0))),
-            frame(0x02, bytes((3, 0))),
-            frame(0x02, bytes((0, 1))),
-            frame(0x02, bytes((1, 0))),
+            frame(1, bytes((2, 0))),
+            frame(1, bytes((3, 0))),
+            frame(1, bytes((0, 1))),
+            frame(1, bytes((1, 0))),
         ])
         sprite = ShpParser(data, self.palette)
         self.assertTrue(sprite.has_shadow_frames)
@@ -80,6 +80,41 @@ class ShpFormatTests(unittest.TestCase):
         # Shadow pixel is retained on the combined visible frame.
         self.assertEqual(sprite.frames[0].get_at((1, 0)).a, 112)
         self.assertEqual(sprite.frames[0].get_at((1, 0)).r, 0)
+
+    def test_literal_scanlines_format_two(self):
+        payload = struct.pack("<H", 5) + bytes((0, 7, 8))
+        payload += struct.pack("<H", 5) + bytes((9, 0, 10))
+        sprite = ShpParser(make_shp(3, 2, [frame(2, payload)]), self.palette)
+        self.assertEqual(sprite.raw_frames[0], bytes((0,7,8,9,0,10)))
+        self.assertEqual(sprite.frames[0].get_at((1,1)).a, 0)
+
+    def test_retail_compressed_frame_with_padding_bytes(self):
+        # The three bytes following the storage format are not compression bits.
+        payload = struct.pack("<H", 4) + bytes((0, 20))
+        data = make_shp(20, 1, [frame(0xCCCC0003, payload)])
+        self.assertEqual(ShpParser(data, self.palette).raw_frames[0], bytes(20))
+
+    def test_compressed_crop_shorter_than_raw(self):
+        payload = (struct.pack("<H", 5) + bytes((0, 31, 7))) * 8
+        data = make_shp(32, 8, [frame(3, payload)])
+        sprite = ShpParser(data, self.palette)
+        self.assertEqual(sprite.raw_frames[0], (bytes(31)+bytes((7,)))*8)
+        self.assertEqual(sprite.frames[0].get_at((31,7)).r, 7)
+
+    def test_empty_frame_with_unused_format_is_transparent(self):
+        data = make_shp(2, 2, [frame(77, b"")])
+        self.assertEqual(ShpParser(data, self.palette).frames[0].get_at((0,0)).a, 0)
+
+    def test_raw_frame_cannot_read_next_frame(self):
+        data = make_shp(4, 1, [frame(1, b"\\x07"), frame(1, bytes((1,2,3,4)))])
+        with self.assertRaisesRegex(ValueError, "frame 0/2, format=1"):
+            ShpParser(data, self.palette)
+
+    def test_truncated_rle_and_literal_rows_are_rejected(self):
+        for mode, payload in ((3, struct.pack("<H", 4)+bytes((0,))),
+                              (2, struct.pack("<H", 6)+bytes((1,2)))):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                ShpParser(make_shp(4, 1, [frame(mode, payload)]), self.palette)
 
     def test_rejects_truncated_frame_table(self):
         with self.assertRaises(ValueError):

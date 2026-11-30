@@ -8,9 +8,9 @@ This stage targets the visual and input problems observed in the 30 November 202
 
 ### 1. SHP decoding and shadow frames
 
-- HAS_TRANSPARENCY is 0x02; USES_RLE is 0x04. These are independent frame flags.
+- Retail compatibility correction: the low format byte selects raw (0/1), literal scanlines (2) or RLE-Zero (3); upper bytes are ignored for format selection. This replaces the earlier experimental 0x02/0x04 interpretation.
 - RLE-Zero is decoded row-by-row. Each row length includes its two-byte length field.
-- Palette index zero is transparent only when the frame's transparency flag is set.
+- Palette index zero is transparent for formats 1–3; format 0 retains opaque zero for compatibility. Empty frames remain transparent.
 - A second-half shadow set is detected heuristically when the SHP has an even frame count and every frame in the second half is transparency-enabled and contains only indices 0 and 1. Matching shadows are composited beneath the first-half color frames.
 - The heuristic is deliberately conservative but cannot replace an explicit asset-level shadow declaration for every unusual SHP file.
 
