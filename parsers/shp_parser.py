@@ -169,7 +169,7 @@ class ShpParser:
     def _decompress_rle_data(stream, frame_width, frame_height):
         """Decode TS/RA2 RLE-Zero, whose row lengths include their 2-byte header."""
         output = bytearray()
-        for _ in range(frame_height):
+        for row_index in range(frame_height):
             length_bytes = stream.read(2)
             if len(length_bytes) != 2:
                 raise ValueError("Truncated RLE-Zero row header")
@@ -189,11 +189,17 @@ class ShpParser:
                         raise ValueError("Truncated RLE-Zero run")
                     run = encoded[pos]
                     pos += 1
-                    line.extend(b"\x00" * (run or 256))
+                    # The count is an unsigned byte. 00 00 is a zero-length
+                    # run, not 256 pixels. Retail SHPs can contain these no-ops.
+                    line.extend(b"\x00" * run)
                 else:
                     line.append(value)
                 if len(line) > frame_width:
-                    raise ValueError("RLE-Zero row exceeds frame width")
+                    raise ValueError(
+                        f"RLE-Zero row exceeds frame width: row={row_index}, "
+                        f"decoded={len(line)}, width={frame_width}, "
+                        f"encoded={len(encoded)}, token_offset={pos-1}"
+                    )
             if len(line) < frame_width:
                 line.extend(b"\x00" * (frame_width - len(line)))
             output.extend(line)

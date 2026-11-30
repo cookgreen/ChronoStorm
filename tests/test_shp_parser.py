@@ -116,6 +116,28 @@ class ShpFormatTests(unittest.TestCase):
             with self.subTest(mode=mode), self.assertRaises(ValueError):
                 ShpParser(make_shp(4, 1, [frame(mode, payload)]), self.palette)
 
+    def test_rle_zero_count_is_noop_not_256(self):
+        encoded = bytes((0, 0, 7, 0, 2, 8, 0, 0))
+        data = make_shp(4, 1, [frame(3, struct.pack("<H", len(encoded)+2)+encoded)])
+        sprite = ShpParser(data, self.palette)
+        self.assertEqual(sprite.raw_frames[0], bytes((7, 0, 0, 8)))
+
+    def test_bridge_sized_rle_rows_with_zero_length_runs(self):
+        # Synthetic 117x70 crop matching the reported low-bridge dimensions.
+        # Each row contains a literal, a zero-length run and 116 zero pixels.
+        encoded = bytes((9, 0, 0, 0, 116))
+        payload = (struct.pack("<H", len(encoded)+2)+encoded)*70
+        sprite = ShpParser(make_shp(117, 70, [frame(3, payload)]), self.palette)
+        self.assertEqual(sprite.raw_frames[0], (bytes((9,))+bytes(116))*70)
+        self.assertEqual(sprite.frames[0].get_at((0,69)).r, 9)
+        self.assertEqual(sprite.frames[0].get_at((116,69)).a, 0)
+
+    def test_rle_nonzero_overrun_still_rejected(self):
+        encoded = bytes((0, 5))
+        data = make_shp(4, 1, [frame(3, struct.pack("<H", len(encoded)+2)+encoded)])
+        with self.assertRaisesRegex(ValueError, "row=0, decoded=5, width=4"):
+            ShpParser(data, self.palette)
+
     def test_rejects_truncated_frame_table(self):
         with self.assertRaises(ValueError):
             ShpParser(struct.pack("<HHHH", 0, 2, 2, 1), self.palette)
