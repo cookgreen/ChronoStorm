@@ -65,3 +65,15 @@ def segment_clear(start, end, blocked):
     return not (dx and dy and (
         (start[0]+dx, start[1]) in blocked or
         (start[0], start[1]+dy) in blocked))
+
+
+def footprint_segment_clear(start,end,size,cols,rows,*obstacles):
+    """Local segment gate: test the swept footprint, not a map-sized expansion."""
+    dx,dy=end[0]-start[0],end[1]-start[1]
+    anchors=[end]
+    if dx and dy: anchors.extend(((start[0]+dx,start[1]),(start[0],start[1]+dy)))
+    for anchor in anchors:
+        for x,y in footprint_cells(anchor,size):
+            if not (0<=x<cols and 0<=y<rows) or any((x,y) in cells for cells in obstacles):
+                return False
+    return True
