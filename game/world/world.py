@@ -1,7 +1,7 @@
 import pygame
 from collections import deque
 from math import hypot
-from game.world.combat import combat_step, hostile, available_weapons, in_range, distance
+from game.world.combat import combat_step, hostile, available_weapons, in_range, distance, target_distance
 from game.world.map import IsometricMap
 from game.world.formation import choose_slot, occupied_cells, segment_clear
 
@@ -16,6 +16,7 @@ class World:
         self.allies = set()
         self.shots = []
         self.casualties = 0
+        self.destroyed_buildings = 0
 
     def add_unit(self, unit):
         self.units.append(unit)
@@ -35,7 +36,7 @@ class World:
         return unit.health > 0 and unit.owner.casefold() == self.player_owner.casefold()
 
     def enemy_at(self, pos):
-        ordered = sorted(self.units, key=lambda u: u.grid_x + u.grid_y, reverse=True)
+        ordered = sorted(self.units + self.buildings, key=lambda u: u.grid_x + u.grid_y, reverse=True)
         return next((u for u in ordered if u.health > 0
                      and u.owner.casefold() != self.player_owner.casefold()
                      and u.hit_test(pos,self.map)), None)
@@ -66,7 +67,7 @@ class World:
         queue = deque([start])
         while queue:
             x,y = cell = queue.popleft()
-            d = hypot(x-target.grid_x,y-target.grid_y)
+            d = target_distance(x,y,target)
             if any(in_range(w,d) for w in weapons):
                 return cell
             for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
@@ -155,9 +156,11 @@ class World:
                 return segment_clear(start, end, blocked | self.occupied_by_others(unit))
             unit.update(dt, self.map, can_enter)
         self.shots = [(shot,ttl-dt) for shot,ttl in self.shots if ttl > dt]
-        self.shots.extend((shot,.12) for shot in combat_step(self.units,dt,self.allies))
+        self.shots.extend((shot,.12) for shot in combat_step(self.units,dt,self.allies,self.buildings))
         dead = [u for u in self.units if u.health <= 0]
         self.casualties += len(dead)
+        self.destroyed_buildings += sum(b.health <= 0 for b in self.buildings)
+        self.buildings[:] = [b for b in self.buildings if b.health > 0]
         self.units[:] = [u for u in self.units if u.health > 0]
         for unit in self.units:
             if unit.attack_target is not None and unit.attack_target.health <= 0:
@@ -193,6 +196,11 @@ class World:
         # 3. 按排序后的顺序逐个渲染
         for entity in all_entities:
             entity.draw(surface, self.map)
+            if entity in self.buildings:
+                sx,sy = self.map.grid_to_screen(entity.grid_x,entity.grid_y)
+                ratio = max(0,min(1,entity.health/max(1,entity.max_health)))
+                pygame.draw.rect(surface,(45,45,45),(int(sx)-20,int(sy)-22,40,4))
+                pygame.draw.rect(surface,(75,210,75),(int(sx)-20,int(sy)-22,int(40*ratio),4))
             if entity in self.units:
                 sx,sy = entity.screen_position(self.map)
                 if self.controllable(entity):
