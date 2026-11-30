@@ -44,8 +44,12 @@ git clone https://github.com/cookgreen/ChronoStorm.git
 cd ChronoStorm
 pip install -r requirements.txt
 
-(Note: Instructions on where to place your original game .MIX files will be updated soon.)
+python main.py --edition ra2 --assets "D:/RedAlert2" --credits 10000
 ```
+
+### Stage 10 experimental original-resource mode
+
+See [Stage 10 restoration guide](docs/stage10-restoration.md). On Windows, run `setup_windows.cmd`. Place your own MIX files in `assets/mix` or use `--assets` to specify your installation. Use `--map` with `--stock-skirmish` for an original map skirmish. Original asset and stock map compatibility are still under local acceptance testing; no retail files are distributed.
 
 ## 📺 Devlogs & Community
 Game development is a journey. We document our engine-building process, tackling challenges like isometric coordinate math, Pygame render optimizations, and integrating advanced AI into indie games.

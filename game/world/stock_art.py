@@ -1,0 +1,48 @@
+"""Original map overlay and terrain-object SHP loading."""
+from parsers.shp_parser import ShpParser
+
+class StockArt:
+    def __init__(self,assets,registry,palette,extension):
+        self.assets=assets;self.registry=registry;self.palette=palette;self.extension=extension
+        self.cache={}
+    def sprite(self,identifier):
+        key=identifier.casefold()
+        if key not in self.cache:
+            a=self.registry.art.section(identifier)
+            image=(a.get('image') or identifier).lower().removesuffix('.shp')
+            names=[image+'.shp',image+'.'+self.extension]
+            if a.get('theater','no').casefold()=='yes': names.reverse()
+            if a.get('newtheater','no').casefold()=='yes' and len(image)>2:
+                letter={'tem':'t','sno':'a','urb':'u','ubn':'n','des':'d','lun':'l'}[self.extension]
+                names[:0]=[image[0]+letter+image[2:]+'.shp',image[0]+'g'+image[2:]+'.shp']
+            for filename in names:
+                raw=self.assets.get_file(filename)
+                if raw:
+                    frames=ShpParser(raw,self.palette).frames
+                    if frames:
+                        self.cache[key]=frames
+                        break
+            else: raise FileNotFoundError(' / '.join(names))
+        return self.cache[key]
+    def attach(self,world,data):
+        ore={};missing=[]
+        overlay_types=self.registry.rules.section('OverlayTypes')
+        for cell,index in data.overlays.items():
+            if index==255: continue
+            identifier=overlay_types.get(str(index))
+            if not identifier:
+                missing.append('overlay '+str(index));continue
+            try:
+                frames=self.sprite(identifier)
+                frame=data.overlay_frames.get(cell,0)
+                if frame>=len(frames): raise ValueError('overlay frame out of range')
+                c=data.normalize(*cell)
+                is_ore=self.registry.rules.get_bool(identifier,'Tiberium',False) or identifier.upper().startswith(('TIB','GEM'))
+                if is_ore: ore[c]=max(1,frame+1)*25
+                world.static_art.append((c,frames[frame],is_ore))
+            except (ValueError,FileNotFoundError,IndexError) as exc: missing.append(f'{identifier}: {exc}')
+        for cell,identifier in data.terrain_objects.items():
+            if cell not in data.tiles: continue
+            try: world.static_art.append((data.normalize(*cell),self.sprite(identifier)[0],False))
+            except (ValueError,FileNotFoundError,IndexError) as exc: missing.append(f'{identifier}: {exc}')
+        return ore,sorted(set(missing))

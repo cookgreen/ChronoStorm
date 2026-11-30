@@ -1,6 +1,7 @@
 """Building catalog and shared SHP factory, with a visible diagnostic fallback."""
 import struct
 from game.entities.building import Building
+from game.entities.faction_palette import faction_palette
 from game.world.economy import BuildSpec
 from parsers.shp_parser import ShpParser
 
@@ -46,6 +47,7 @@ class BuildingFactory:
         self.palette = palette
         self.specs = specs
         self.sprites = {}
+        self.animations = {}
 
     def create(self, identifier, x, y, owner):
         spec = self.specs[identifier.casefold()]
@@ -58,7 +60,9 @@ class BuildingFactory:
             except KeyError:
                 pass
         key = image.lower().removesuffix('.shp')
-        if key not in self.sprites:
+        cache_key=(key,owner.casefold())
+        palette=faction_palette(self.palette,owner)
+        if cache_key not in self.sprites:
             names = [key]
             if len(key)>2 and key[1]=='a':
                 letter = {'TEMPERATE':'t','SNOW':'a','URBAN':'u','NEWURBAN':'n','DESERT':'d','LUNAR':'l'}.get(self.theater,'t')
@@ -67,13 +71,13 @@ class BuildingFactory:
             if not data and self.strict:
                 raise FileNotFoundError('Building art: '+', '.join(n+'.shp' for n in names))
             try:
-                self.sprites[key] = ShpParser(data,self.palette) if data else None
+                self.sprites[cache_key] = ShpParser(data,palette) if data else None
             except (ValueError,IndexError,EOFError,struct.error) as exc:
                 if self.strict: raise ValueError(f'Invalid building art {image}: {exc}') from exc
-                self.sprites[key] = None
-        if self.strict and (not self.sprites[key] or not self.sprites[key].frames or not self.sprites[key].frames[0].get_bounding_rect().width):
+                self.sprites[cache_key] = None
+        if self.strict and (not self.sprites[cache_key] or not self.sprites[cache_key].frames or not self.sprites[cache_key].frames[0].get_bounding_rect().width):
             raise ValueError(f'Empty building art {image}')
-        building = Building(self.sprites[key],x,y,*spec.foundation)
+        building = Building(self.sprites[cache_key],x,y,*spec.foundation)
         building.build_spec = spec
         building.owner = owner
         if self.registry:
@@ -83,4 +87,29 @@ class BuildingFactory:
                 building.armor = t.armor
             except KeyError:
                 pass
+        if self.registry:
+            art=self.registry.art.section(self.registry.rules.get_string(identifier,'Image',identifier))
+            if cache_key not in self.animations:
+                layers=[]
+                for tag in ('activeanim','activeanimtwo','activeanimthree','activeanimfour'):
+                    anim=art.get(tag)
+                    if not anim: continue
+                    a=self.registry.art.section(anim)
+                    image=(a.get('image') or anim).lower().removesuffix('.shp')
+                    names=[image]
+                    if len(image)>2 and image[1]=='a':
+                        letter={'TEMPERATE':'t','SNOW':'a','URBAN':'u','NEWURBAN':'n','DESERT':'d','LUNAR':'l'}.get(self.theater,'t')
+                        names=[image[0]+letter+image[2:],image[0]+'g'+image[2:],image]
+                    raw=next((d for n in names if (d:=self.assets.get_file(n+'.shp'))),None)
+                    if not raw: continue
+                    try:
+                        frames=ShpParser(raw,palette).frames
+                        start=max(0,int(a.get('start','0')))
+                        end=min(len(frames)-1,int(a.get('end',len(frames)-1)))
+                        rate=max(1,int(a.get('rate','15')))
+                        dx=int(art.get(tag+'x','0'));dy=int(art.get(tag+'y','0'))
+                        if start<=end: layers.append((frames[start:end+1],rate,dx,dy))
+                    except (ValueError,IndexError,EOFError,struct.error): continue
+                self.animations[cache_key]=layers
+            building.animation_layers=self.animations[cache_key]
         return building

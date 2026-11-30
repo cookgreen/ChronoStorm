@@ -1,7 +1,7 @@
 name: ChronoStorm Alpha CI
 on:
   push:
-    branches: ['dev/stage09-alpha', 'dev/stage09-expanded', 'dev/stage09-real-assets', 'dev/stage09-core-final']
+    branches: ['dev/stage09-alpha', 'dev/stage09-expanded', 'dev/stage09-real-assets', 'dev/stage09-core-final', 'dev/stage10-restoration', 'main']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -22,8 +22,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: sudo apt-get update && sudo apt-get install -y liblzo2-2
-      - run: python -m pip install pygame pycryptodome
-      - run: python -m compileall -q game engine parsers tools main.py
+      - run: python -m pip install -r requirements.txt
+      - run: python -m compileall -q game engine parsers tools data main.py
       - run: python -m unittest discover -s tests -v
       - run: python -m unittest discover -s tests -p test_skirmish_integration.py -v
       - run: python -m tools.benchmark_skirmish --steps 2400 --screenshot skirmish.png | tee benchmark.json

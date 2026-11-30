@@ -15,6 +15,11 @@ class Building:
         self.current_frame = 0  # 默认第 0 帧是完好状态的静态建筑
         self.pixel_offset_x = 0
         self.pixel_offset_y = 0
+        self.animation_layers=[]
+        self.animation_time=0.0
+
+    def update_art(self,dt):
+        self.animation_time+=max(0,dt)
 
     def hit_test(self, pos, map_system):
         cell = map_system.screen_to_grid(*pos)
@@ -50,3 +55,6 @@ class Building:
         
         rect = image.get_rect(midbottom=(anchor_x, anchor_y))
         surface.blit(image, rect)
+        for frames,rate,dx,dy in self.animation_layers:
+            frame=frames[int(self.animation_time*rate)%len(frames)]
+            surface.blit(frame,frame.get_rect(midbottom=(anchor_x+dx,anchor_y+dy)))
