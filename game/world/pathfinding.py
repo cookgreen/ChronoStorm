@@ -5,7 +5,8 @@ from itertools import count
 
 def find_path(start, goal, cols, rows, blocked=(), *, diagonal=True):
     """Return cells after start through goal, or None if unreachable."""
-    blocked = set(blocked)
+    if not isinstance(blocked,(set,frozenset)):
+        blocked = set(blocked)
 
     def free(cell):
         x, y = cell
@@ -22,11 +23,12 @@ def find_path(start, goal, cols, rows, blocked=(), *, diagonal=True):
     if diagonal:
         moves += [(1, 1), (1, -1), (-1, 1), (-1, -1)]
     order = count()
-    frontier = [(heuristic(start), next(order), 0, start)]
+    frontier = [(heuristic(start), 0, next(order), start)]
     costs = {start: 0}
     parents = {}
     while frontier:
-        _, _, cost, cell = heappop(frontier)
+        _, negative_cost, _, cell = heappop(frontier)
+        cost=-negative_cost
         if cost != costs[cell]:
             continue
         if cell == goal:
@@ -46,7 +48,7 @@ def find_path(start, goal, cols, rows, blocked=(), *, diagonal=True):
             if new_cost < costs.get(nxt, float('inf')):
                 costs[nxt] = new_cost
                 parents[nxt] = cell
-                heappush(frontier, (new_cost + heuristic(nxt), next(order), new_cost, nxt))
+                heappush(frontier, (new_cost + heuristic(nxt), -new_cost, next(order), nxt))
     return None
 
 
