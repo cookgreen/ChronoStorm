@@ -348,6 +348,8 @@ class EngineCore:
         self.screen.blit(self.font.render(self.perf_text,True,(170,220,170)),(10,54))
         self.screen.blit(self.font.render(self.detail_text,True,(170,220,170)),(10,76))
         
+        camera_hint=self.font.render('Camera: edge scroll | Middle-drag | Arrow keys | Home: base',True,(175,190,180))
+        self.screen.blit(camera_hint,(10,self.screen.get_height()-24))
         self.sidebar_ui.draw(self.screen)
         self.debug_ui.draw(self.screen)
         if self.radar_rect and self.game_state.has_radar:
