@@ -25,6 +25,7 @@ class World:
         self._retry_cursor=0
         self.timings={}
         self._path_budget=2
+        self.control_groups={}
 
     def add_unit(self, unit):
         from game.world.stock_setup import owner_color
@@ -137,6 +138,25 @@ class World:
         for unit in self.units:
             hit = rect.collidepoint(unit.screen_position(self.map))
             unit.selected = self.controllable(unit) and (hit or (additive and unit.selected))
+
+    def assign_group(self, number):
+        self.control_groups[number] = tuple(u for u in self.units if u.selected and self.controllable(u))
+
+    def recall_group(self, number):
+        members = self.control_groups.get(number, ())
+        live = [u for u in self.units if self.controllable(u) and any(u is m for m in members)]
+        self.control_groups[number] = tuple(live)
+        if not live:
+            return False
+        for u in self.units:
+            u.selected = any(u is m for m in live)
+        return True
+
+    def stop_selected(self):
+        for u in self.units:
+            if u.selected and self.controllable(u):
+                u.attack_target = None
+                u.stop()
 
     def occupied_by_others(self, unit):
         return set().union(*(occupied_cells(other.movement)
