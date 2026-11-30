@@ -56,7 +56,7 @@ class BaseController:
 
     @property
     def has_radar_building(self):
-        return any(b.build_spec.id.casefold() in ('naradr','gaairc','napsis')
+        return any(b.build_spec.id.casefold() in ('naradr','gaairc','napsis','radar')
                    for b in self.player.buildings)
 
     @property
