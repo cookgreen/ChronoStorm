@@ -72,7 +72,7 @@ class SkirmishAI:
                 h.enqueue(self.economy.specs['harvester'])
             else:
                 h.enqueue(self.economy.specs['tank'])
-        if len(units)>=self.attack_size or not h.buildings:
+        if sum(bool(u.weapons) for u in units)>=self.attack_size or not h.buildings:
             self.raid_started = True
         for u in units:
             if not u.weapons:
