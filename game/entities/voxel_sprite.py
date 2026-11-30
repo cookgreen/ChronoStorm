@@ -67,22 +67,30 @@ class VoxelSprite:
                 sf=tuple((b-a)/n for a,b,n in zip(limb.minimum,limb.maximum,limb.size))
                 m=motion.matrix(frame,limb.name) if motion else limb.matrix
                 t=tuple(m[i*4+3]*(limb.scale*sf[i] if motion else 1) for i in range(3))
+                # Normals repeat across many exposed voxels. Reuse lighting
+                # within this limb, frame and heading without changing shading.
+                shades = {}
                 for x,y,z,color,n in points:
                     v=tuple(a+(p+.5)*s for a,p,s in zip(limb.minimum,(x,y,z),sf))
                     X,Y,Z=(sum(m[i*4+j]*v[j] for j in range(3))+t[i] for i in range(3))
-                    nx,ny,nz=(sum(m[i*4+j]*n[j] for j in range(3)) for i in range(3))
                     if role=='barrel':
                         a=elevation*pi/24
                         X,Z=rotate(X,Z,a)
-                        nx,nz=rotate(nx,nz,a)
                     X,Y=rotate(X,Y,angle)
-                    nx,ny=rotate(nx,ny,angle)
                     X+=offset[0];Y+=offset[1]
                     d=Y+Z*.5
                     px=round(40+X*self.scale);py=round(45+(Y*.5-Z)*self.scale)
-                    length=max(1e-6,sqrt(nx*nx+ny*ny+nz*nz))
-                    intensity=.5+.5*max(0,(-.4*nx-.5*ny+.768*nz)/length)
-                    rgb=tuple(min(255,round(c*intensity)) for c in self.palette[color][:3])
+                    shade_key = (color, n)
+                    rgb = shades.get(shade_key)
+                    if rgb is None:
+                        nx,ny,nz=(sum(m[i*4+j]*n[j] for j in range(3)) for i in range(3))
+                        if role=='barrel':
+                            nx,nz=rotate(nx,nz,elevation*pi/24)
+                        nx,ny=rotate(nx,ny,angle)
+                        length=max(1e-6,sqrt(nx*nx+ny*ny+nz*nz))
+                        intensity=.5+.5*max(0,(-.4*nx-.5*ny+.768*nz)/length)
+                        rgb=tuple(min(255,round(c*intensity)) for c in self.palette[color][:3])
+                        shades[shade_key]=rgb
                     size=max(1,min(4,round(self.scale)))
                     for yy in range(max(0,py-size//2),min(80,py-size//2+size)):
                         for xx in range(max(0,px-size//2),min(80,px-size//2+size)):

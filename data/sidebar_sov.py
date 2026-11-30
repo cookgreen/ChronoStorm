@@ -113,20 +113,27 @@ class UIScript:
         if index<8:
             if index<len(self.option_ids) and self.option_ids[index]: state.enqueue(self.option_ids[index])
         elif index==8:
+            state.cancel_action()
             state.placing=state.player.ready_building() is not None
         elif index in (9,10,11):
             state.cancel(('building','infantry','vehicle')[index-9])
 
     def on_repair_clicked(self):
-        print("玩家点击了维修按钮！准备切换鼠标指针状态...")
+        if self.game_state is not None:
+            self.game_state.set_action('repair')
         
     def on_sell_clicked(self):
-        print("玩家点击了变卖按钮！准备切换鼠标指针状态...")
+        if self.game_state is not None:
+            self.game_state.set_action('sell')
 
     def update(self, dt, game_state):
         """引擎每帧或逻辑更新时调用，用于刷新动态数据"""
         if not game_state: return
         self.game_state = game_state
+        from game.world.stock_setup import faction_of
+        if self.lbl_credit:
+            self.lbl_credit.text_color = ((130, 200, 255) if faction_of(game_state.player.name) == 'Allied'
+                                          else (255, 190, 120))
         if self.production_buttons:
             options = game_state.options()
             self.option_ids = [s.id if s else None for s in options]

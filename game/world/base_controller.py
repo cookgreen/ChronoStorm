@@ -13,6 +13,10 @@ class BaseController:
         self.ore = {}
         self.message = ''
         self.placing = False
+        self.action_mode = None
+        self.rally_factory = None
+        self.rally_points = {}
+        self.repairs = {}
         self.transport = None
         self.stock_options = False
         self.registry = None
@@ -36,6 +40,123 @@ class BaseController:
             powered = house.powered
             for building in house.buildings:
                 building.house_powered = powered
+
+    def own_building(self, building, operational=False):
+        return (building is not None
+                and any(b is building for b in self.world.buildings)
+                and building.health > 0
+                and building.owner.casefold() == self.player.name.casefold()
+                and getattr(building, 'build_spec', None) is not None
+                and (not operational or not getattr(building, 'is_constructing', False)))
+
+    def building_at(self, pos):
+        ordered = sorted(self.world.buildings, key=self.world.draw_depth, reverse=True)
+        # A visible enemy building in front must not be clicked through.
+        return next((b for b in ordered if b.health > 0
+                     and (self.world.visibility is None or self.world.visibility.sees(b))
+                     and b.hit_test(pos, self.world.map)), None)
+
+    def set_action(self, mode):
+        self.placing = False
+        self.rally_factory = None
+        self.action_mode = None if self.action_mode == mode else mode
+        self.message = {
+            'repair': 'Repair: click own building',
+            'sell': 'Sell: click own building',
+            'rally': 'Rally: click own factory',
+            None: 'Action cancelled',
+        }[self.action_mode]
+
+    def cancel_action(self):
+        self.action_mode = None
+        self.rally_factory = None
+        self.placing = False
+
+    def sell(self, building):
+        if not self.own_building(building, operational=True):
+            return False
+        refund = max(0, building.build_spec.cost // 2)
+        self.player.credits += refund
+        self.repairs.pop(id(building), None)
+        self.rally_points.pop(id(building), None)
+        building.health = 0
+        self.world.buildings[:] = [b for b in self.world.buildings if b is not building]
+        for unit in self.world.units:
+            if unit.attack_target is building:
+                unit.attack_target = None
+                unit.stop()
+        self.sync()
+        self.message = 'Sold: +' + str(refund)
+        return True
+
+    def toggle_repair(self, building):
+        if not self.own_building(building, operational=True):
+            return False
+        key = id(building)
+        if key in self.repairs:
+            del self.repairs[key]
+            self.message = 'Repair stopped'
+            return True
+        if building.health >= building.max_health:
+            return False
+        self.repairs[key] = (building, 0.0)
+        self.message = 'Repair started'
+        return True
+
+    def update_repairs(self, dt):
+        # Prototype: restore up to 10% max HP per second, at approximately
+        # 20% of the original price for a complete repair. No negative credits.
+        for key, (b, elapsed) in list(self.repairs.items()):
+            if not self.own_building(b, operational=True) or b.health >= b.max_health:
+                self.repairs.pop(key, None)
+                continue
+            elapsed += max(0, dt)
+            ticks = int(elapsed + 1e-9)
+            self.repairs[key] = (b, max(0, elapsed - ticks))
+            if not ticks:
+                continue
+            price = max(1, b.build_spec.cost)
+            maximum = max(1, int(b.max_health))
+            hp = min(int(b.max_health - b.health), max(1, maximum // 10) * ticks,
+                     self.player.credits * maximum * 5 // price)
+            if hp > 0:
+                cost = (hp * price + maximum * 5 - 1) // (maximum * 5)
+                self.player.credits -= cost
+                b.health += hp
+            if b.health >= b.max_health:
+                self.repairs.pop(key, None)
+
+    def set_rally(self, building, cell):
+        if (not self.own_building(building, operational=True)
+                or building.build_spec.factory.casefold() not in ('infantrytype', 'unittype')
+                or not self.world.map.contains(cell) or cell in self.world.blocked_cells()):
+            return False
+        self.rally_points[id(building)] = (building, cell)
+        self.message = 'Rally point set'
+        return True
+
+    def action_at(self, pos):
+        mode = self.action_mode
+        if mode == 'rally_target':
+            if self.set_rally(self.rally_factory, self.world.map.screen_to_grid(*pos)):
+                self.cancel_action()
+                return True
+            self.message = 'Invalid rally point'
+            return False
+        b = self.building_at(pos)
+        if mode == 'rally':
+            if (self.own_building(b, operational=True)
+                    and b.build_spec.factory.casefold() in ('infantrytype', 'unittype')):
+                self.rally_factory = b
+                self.action_mode = 'rally_target'
+                self.message = 'Rally: click destination'
+                return True
+        elif mode == 'repair' and self.toggle_repair(b):
+            return True
+        elif mode == 'sell' and self.sell(b):
+            return True
+        self.message = 'Invalid building for ' + str(mode)
+        return False
 
     def enqueue(self, identifier):
         spec = self.specs.get(identifier.casefold())
@@ -157,11 +278,18 @@ class BaseController:
                 if used&blocked or not all(self.world.map.contains(c) for c in used):
                     continue
                 self.world.add_unit(unit)
+                rally = self.rally_points.get(id(b))
+                if rally and rally[0] is b and getattr(unit, 'kind', '') != 'HARVESTER':
+                    unit.move_to(rally[1], self.world.map,
+                                 self.world.blocked_cells(unit) | self.world.occupied_by_others(unit))
                 return True
         return False
 
     def update(self, dt):
         self.sync()
+        self.update_repairs(dt)
+        self.rally_points = {k: (b, c) for k, (b, c) in self.rally_points.items()
+                             if self.own_building(b, operational=True)}
         for house in self.houses.values():
             if self.transport is None:
                 mine(house,self.ore,dt)
