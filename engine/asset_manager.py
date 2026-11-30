@@ -3,6 +3,7 @@ from parsers.mix_parser import MixParser, ra2_crc
 
 class AssetManager:
     def __init__(self):
+        self.named_mixes = []
         self.mounted_mixes = [] 
         self.file_index = {}
         self.cache = {}
@@ -12,6 +13,7 @@ class AssetManager:
         挂载一个 MIX 包，后挂载的优先级更高（用于支持 Mod 覆盖原版文件）
         """
         self.mounted_mixes.append(mix_parser)
+        self.named_mixes.append((str(mix_name).casefold(),mix_parser))
         
         count = 0
         for file_id in mix_parser.files.keys():
@@ -49,3 +51,21 @@ class AssetManager:
                 
         print(f"资源丢失: 在所有已挂载的 MIX 中找不到 {filename}")
         return None
+
+    def read_map_reference(self, reference):
+        prefix,archive,hex_id=reference.split(':')
+        if prefix!='mix' or archive not in ('multi.mix','multimd.mix') or len(hex_id)!=8:
+            raise ValueError('Invalid map archive reference')
+        value=int(hex_id,16)
+        file_id=value if value<2**31 else value-2**32
+        for name,mix in reversed(self.named_mixes):
+            if name==archive and file_id in mix.files:
+                return mix.read_id(file_id)
+        raise FileNotFoundError(reference)
+
+    def close(self):
+        for mix in self.mounted_mixes: mix.close()
+        self.mounted_mixes.clear()
+        self.named_mixes.clear()
+        self.file_index.clear()
+        self.cache.clear()
