@@ -62,3 +62,36 @@ Use the strict tools.accept_real_assets probe for diagnostics if needed.
 The asset-free --menu and --skirmish are retained as regression modes.
 The actual-resource mode is the default; no need to test placeholder art
 again for visual acceptance.
+
+## Original multiplayer map browser
+
+```cmd
+python main.py --edition ra2 --list-maps
+python main.py --edition yr --list-maps
+python main.py --edition yr --map-menu --credits 10000
+```
+
+The map browser scans actual entries in multi.mix (RA2) and multimd.mix
+(YR), whether nested in the main MIX or present as loose archives in
+--assets. YR lists both archives. MISSIONS.PKT/MISSIONSMD.PKT resolve
+known filename hashes and metadata; RA2.CSF/RA2MD.CSF resolve localized
+names. Unknown names can still be listed from the map's Basic.Name and
+opened by their exact archive/ID reference. No hard-coded map list or
+export of original files is required.
+
+The menu supports search, scrolling, keyboard navigation, archive,
+filename, dimensions, player range, theater and game modes. Enter or
+START BATTLE loads the selected entry directly in original-art skirmish.
+Alternatively pass the printed mix:archive:HEXID reference to
+--map together with --stock-skirmish. The browser validates metadata
+and at least two distinct start waypoints; actual terrain decompression
+and artwork compatibility are checked when the match starts.
+The existing asset-free --menu is retained; --menu --stock-skirmish
+opens the original map browser instead. This remains a two-side skirmish,
+even when the source map supports more players. Map preview images,
+custom map packs beyond these two archives, and multiplayer networking
+are not included in this change.
+
+Format references:
+https://modenc2.markjfox.net/PKT
+https://modenc2.markjfox.net/CSF_File_Format
