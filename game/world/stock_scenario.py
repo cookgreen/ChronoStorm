@@ -1,5 +1,6 @@
 """Original-art battle setup on actual TMP terrain or a stock map."""
 from types import SimpleNamespace
+from heapq import nsmallest
 from game.world.stock_setup import faction_of
 from game.world.economy import footprint
 from game.world.formation import occupied_cells
@@ -104,6 +105,8 @@ class StockAI:
                     u.attack_target=target;u.stop();u.chase_retry=0
             elif self.raiding and not u.movement.path and intel:
                 explored=intel.for_owner(h.name).explored
-                choices=[c for c in w.map.tiles if c not in explored and c not in w.blocked_cells(u)]
-                for c in sorted(choices,key=lambda c:(abs(c[0]-u.grid_x)+abs(c[1]-u.grid_y),c))[:20]:
-                    if u.move_to(c,w.map,w.blocked_cells(u)|w.occupied_by_others(u)): break
+                blocked=w.blocked_cells(u)|w.occupied_by_others(u)
+                choices=(c for c in w.map.tiles if c not in explored and c not in blocked)
+                x,y=u.grid_x,u.grid_y
+                for c in nsmallest(20,choices,key=lambda c:(abs(c[0]-x)+abs(c[1]-y),c)):
+                    if u.move_to(c,w.map,blocked): break
