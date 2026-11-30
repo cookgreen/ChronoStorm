@@ -30,6 +30,7 @@ from game.world.transport import Transport
 from game.world.stock_setup import StockSetup, valid_starts, assign_starts, faction_of, elimination, DIFFICULTIES, owner_color
 from pathlib import Path
 from engine.stock_audio import StockAudio
+from engine.camera import CameraController, minimap_view_polygon
 
 class EngineCore:
     def __init__(self, map_path=None, edition='ra2', asset_dir='assets/mix',
@@ -54,6 +55,9 @@ class EngineCore:
         self.perf_start=perf_counter()
         self.drag_start=None
         self.drag_additive=False
+        self.camera=CameraController()
+        self.preview_building=None
+        self.preview_building_id=None
         self.font=pygame.font.SysFont("arial",18)
         self.assets=AssetManager()
         self.edition=edition
@@ -197,10 +201,46 @@ class EngineCore:
                 return v
         raise FileNotFoundError(f"在 MIX 包中找不到文件: {filename}")
 
+    def viewport_rect(self):
+        sidebar = self.sidebar_ui.root_widgets[0].absolute_rect if self.sidebar_ui.root_widgets else None
+        right = sidebar.left if sidebar is not None else self.screen.get_width()-168
+        return pygame.Rect(0,0,max(1,right),self.screen.get_height())
+
+    def center_camera(self):
+        world=self.game_world
+        selected=[u for u in world.units if u.selected and world.controllable(u)]
+        if selected:
+            cell=(round(sum(u.grid_x for u in selected)/len(selected)),
+                  round(sum(u.grid_y for u in selected)/len(selected)))
+        else:
+            yard=next((b for b in world.buildings if b.owner.casefold()==world.player_owner.casefold()
+                       and b.build_spec and b.build_spec.factory.casefold()=='buildingtype'),None)
+            if yard is not None:
+                cell=(yard.grid_x,yard.grid_y)
+            else:
+                own=next((u for u in world.units if world.controllable(u)),None)
+                if own is None: return
+                cell=(round(own.grid_x),round(own.grid_y))
+        self.game_world.map.center_on(cell,self.viewport_rect().size)
+
     def handle_events(self):
         """Dispatch UI events before world commands, using event coordinates."""
+        viewport=self.viewport_rect()
         for event in pygame.event.get():
             pos = getattr(event, "pos", pygame.mouse.get_pos())
+            if event.type==pygame.MOUSEBUTTONDOWN and event.button==2 and viewport.collidepoint(pos):
+                self.camera.begin_drag(pos)
+                self.drag_start=None
+                continue
+            if event.type==pygame.MOUSEMOTION and self.camera.dragging:
+                self.camera.drag(pos,self.game_world.map,viewport.size)
+                continue
+            if event.type==pygame.MOUSEBUTTONUP and event.button==2:
+                self.camera.end_drag()
+                continue
+            if event.type==pygame.KEYDOWN and event.key==pygame.K_HOME:
+                self.center_camera()
+                continue
             if self.radar_rect and self.game_state.has_radar and event.type==pygame.MOUSEBUTTONDOWN and event.button==1 and self.radar_rect.collidepoint(pos):
                 r=self.radar_rect;m=self.game_world.map
                 c=((pos[0]-r.x)*m.cols//r.width,(pos[1]-r.y)*m.rows//r.height)
@@ -239,6 +279,7 @@ class EngineCore:
                 self.drag_start = None
             elif event.type == pygame.WINDOWFOCUSLOST:
                 self.drag_start = None
+                self.camera.end_drag()
 
         mouse_pos = pygame.mouse.get_pos()
         hovered = (self.sidebar_ui.contains_point(mouse_pos)
@@ -251,12 +292,14 @@ class EngineCore:
                            max(1, abs(x-pos[0])), max(1, abs(y-pos[1])))
 
     def update(self, dt, mouse_pos, is_ui_hovered):
-        if self.drag_start is None:
-            keys = pygame.key.get_pressed()
-            dx = (int(keys[pygame.K_LEFT])-int(keys[pygame.K_RIGHT]))*500*dt
-            dy = (int(keys[pygame.K_UP])-int(keys[pygame.K_DOWN]))*500*dt
-            if dx or dy:
-                self.game_world.map.pan(dx,dy,(max(1,self.screen.get_width()-168),self.screen.get_height()))
+        keys=pygame.key.get_pressed()
+        key_vector=(int(keys[pygame.K_LEFT])-int(keys[pygame.K_RIGHT]),
+                    int(keys[pygame.K_UP])-int(keys[pygame.K_DOWN]))
+        viewport=self.viewport_rect()
+        dx,dy=self.camera.scroll_delta(mouse_pos,viewport,dt,is_ui_hovered,
+                                       self.drag_start is not None,key_vector)
+        if dx or dy:
+            self.game_world.map.pan(dx,dy,viewport.size)
         if self.result=='playing':
             self.game_world.update(mouse_pos,is_ui_hovered,min(dt,.1))
             for key,value in self.game_world.timings.items():
@@ -282,10 +325,16 @@ class EngineCore:
         if self.game_state.placing and spec is not None:
             cell = self.game_world.map.screen_to_grid(*mouse_pos)
             if self.game_world.map.contains(cell):
-                color = (70,230,100) if self.game_state.valid_placement(cell) else (240,65,65)
+                valid=self.game_state.valid_placement(cell)
+                if self.preview_building_id!=spec.id.casefold():
+                    self.preview_building=self.building_factory.create(spec.id,*cell,self.game_world.player_owner)
+                    self.preview_building_id=spec.id.casefold()
+                self.preview_building.grid_x,self.preview_building.grid_y=cell
+                self.preview_building.draw_ghost(self.screen,self.game_world.map,valid)
+                color=(70,230,100) if valid else (240,65,65)
                 for x,y in footprint(cell,spec.foundation):
-                    sx,sy = self.game_world.map.grid_to_screen(x,y)
-                    pygame.draw.polygon(self.screen,color,[(sx,sy-15),(sx+30,sy),(sx,sy+15),(sx-30,sy)],2)
+                    sx,sy=self.game_world.map.grid_to_screen(x,y)
+                    pygame.draw.polygon(self.screen,color,[(sx,sy-15),(sx+30,sy),(sx,sy+15),(sx-30,sy)],1)
         if self.drag_start is not None:
             pygame.draw.rect(self.screen, (80, 255, 80), self.selection_rect(mouse_pos), 1)
 
@@ -311,6 +360,8 @@ class EngineCore:
             for e in world.units+world.buildings:
                 if world.visibility is None or world.visibility.sees(e):
                     dot((e.grid_x,e.grid_y),owner_color(e.owner) or (165,165,165))
+            polygon=minimap_view_polygon(m,tuple(self.viewport_rect()),r)
+            pygame.draw.polygon(self.screen,(235,245,235),polygon,1)
 
         if self.result!='playing':
             banner=self.font.render(self.result.upper()+' — ESC to exit',True,(255,230,90))
