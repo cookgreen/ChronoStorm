@@ -1,5 +1,6 @@
 """Original-art battle setup on actual TMP terrain or a stock map."""
 from types import SimpleNamespace
+from game.world.stock_setup import faction_of
 from game.world.economy import footprint
 from game.world.formation import occupied_cells
 from game.world.combat import hostile, distance, available_weapons
@@ -33,7 +34,7 @@ def free_origins(world, size, near, radius=None, ore=()):
 
 
 def seed_side(world, factory, create_unit, specs, owner, near, ore=()):
-    p=PROFILES[owner]
+    p=PROFILES[faction_of(owner)]
     # Start with a real construction yard and power plant; no invented art.
     for key in ('yard','power'):
         identifier=p[key]
@@ -58,8 +59,8 @@ class StockAI:
     def __init__(self,economy,owner,attack_size=5):
         self.economy=economy
         self.world=economy.world
-        self.house=economy.house(owner,PROFILES[owner]['country'])
-        self.profile=PROFILES[owner]
+        self.house=economy.house(owner,PROFILES[faction_of(owner)]['country'])
+        self.profile=PROFILES[faction_of(owner)]
         self.attack_size=attack_size
         self.elapsed=0
         self.raiding=False
