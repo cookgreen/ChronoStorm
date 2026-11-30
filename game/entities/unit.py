@@ -1,0 +1,217 @@
+import pygame
+import math
+from game.world.movement import GridMovement
+from game.world.formation import anchor_blocked
+from game.entities.animation import Sequence
+
+
+def voxel_heading_from_grid(dx, dy, tile_width=60, tile_height=30, forward_offset=0):
+    """Convert a grid-space direction into one of the VXL renderer's 32 screen headings."""
+    screen_x = (dx - dy) * tile_width / 2.0
+    screen_y = (dx + dy) * tile_height / 2.0
+    if abs(screen_x) + abs(screen_y) < 1e-9:
+        return None
+    # VoxelSprite projects its ground-plane Y axis at half vertical scale.
+    # Invert that projection before converting to the model rotation angle.
+    angle = math.degrees(math.atan2(screen_y * 2.0, screen_x))
+    return (round((angle + forward_offset) / 11.25) % 32)
+
+
+def shp_facing_from_grid(dx, dy, tile_width=60, tile_height=30):
+    """Return the independent RA2 infantry SHP order N,NW,W,SW,S,SE,E,NE."""
+    screen_x = (dx - dy) * tile_width / 2.0
+    screen_y = (dx + dy) * tile_height / 2.0
+    if abs(screen_x) + abs(screen_y) < 1e-9:
+        return None
+    angle = math.degrees(math.atan2(screen_y, screen_x))
+    return (-round(angle / 45.0) - 2) % 8
+
+
+def approach_heading(current, target, max_steps):
+    delta = (target - current + 16.0) % 32.0 - 16.0
+    step = max(0.0, max_steps)
+    if abs(delta) <= step:
+        return float(target)
+    return (current + (step if delta > 0 else -step)) % 32.0
+
+
+class Unit:
+    def __init__(self, shp_parser, grid_x, grid_y, walk_sequence=None,
+                 ready_sequence=None, speed=2.0, unit_type=None):
+        self.shp = shp_parser
+        self.movement = GridMovement(grid_x, grid_y, speed=speed)
+        self.unit_type = unit_type
+        if getattr(unit_type,'category',None)=='vehicle':
+            self.movement.footprint=unit_type.foundation
+            self.movement.turn_rate=unit_type.turn_rate*22.5
+        self.ready_sequence = ready_sequence or Sequence()
+        self.max_health = unit_type.strength if unit_type else 100
+        self.health = self.max_health
+        self.owner = 'Player'
+        self.armor = unit_type.armor if unit_type else 'none'
+        self.weapons = []
+        self.cooldown = 0.0
+        self.attack_target = None
+        self.chase_retry = 0.0
+        self.fire_sequence = unit_type.fire if unit_type and hasattr(unit_type, 'fire') else None
+        self.fire_time = 0.0
+        self.current_frame = self.ready_sequence.frame(0, 0, len(self.shp.frames))
+        self.facing = 0
+        self.walk_sequence = walk_sequence
+        self.animation_time = 0.0
+        self.wait_time = 0.0
+        self.goal = None
+        self.selected = False
+        self.pixel_offset_x = 0
+        self.pixel_offset_y = 0
+        self.hull_heading = 0.0
+        self.turret_heading = 0.0
+        self.voxel_time = 0.0
+        self.barrel_elevation = 0
+        self.cloaked = bool(getattr(unit_type,'cloaked',False))
+        self.detector = bool(getattr(unit_type,'detector',False))
+        self.sight = getattr(unit_type,'sight',5)
+
+    @property
+    def grid_x(self):
+        return self.movement.x
+
+    @property
+    def grid_y(self):
+        return self.movement.y
+
+    def move_to(self, goal, map_system, blocked):
+        m=self.movement
+        start=m.path[0] if (m.x,m.y)!=m.cell and m.path else m.cell
+        if hasattr(map_system,'can_reach_static') and not map_system.can_reach_static(self,start,goal):
+            return False
+        blocked = map_system.blocked_for(self) | set(blocked) if hasattr(map_system,'blocked_for') else set(blocked)
+        blocked = anchor_blocked(blocked,map_system.cols,map_system.rows,self.movement.footprint)
+        accepted = self.movement.order(goal, map_system.cols, map_system.rows, blocked)
+        if accepted:
+            self.goal = goal
+            self.wait_time = 0.0
+        return accepted
+
+    def stop(self):
+        # Complete an already-reserved segment; never teleport.
+        m = self.movement
+        if (m.x, m.y) != m.cell and m.path:
+            next_cell = m.path[0]
+            m.path.clear()
+            m.path.append(next_cell)
+        else:
+            m.path.clear()
+        self.goal = None
+
+    def face_target(self, target):
+        dx, dy = target.grid_x-self.grid_x, target.grid_y-self.grid_y
+        if dx or dy:
+            if hasattr(self.shp,'image'):
+                self.turret_heading = voxel_heading_from_grid(dx,dy)
+            else:
+                facing = shp_facing_from_grid(dx,dy)
+                if facing is not None:
+                    self.facing = facing
+            self.current_frame = self.ready_sequence.frame(self.facing, 0, len(self.shp.frames))
+
+    def update(self, dt, map_system, can_enter=None):
+        previous = (self.grid_x, self.grid_y)
+        self.movement.update(dt, can_enter)
+        self.fire_time = max(0.0, self.fire_time-max(0,dt))
+        moving = previous != (self.grid_x, self.grid_y)
+        self.wait_time = self.wait_time + max(0, dt) if self.movement.path and self.movement.blocked else 0.0
+        if not self.movement.path:
+            self.goal = None
+        dx, dy = self.movement.direction
+        if moving and (dx or dy) and not hasattr(self.shp,'image'):
+            facing = shp_facing_from_grid(dx,dy,map_system.tile_width,map_system.tile_height)
+            if facing is not None:
+                self.facing = facing
+        if hasattr(self.shp,'image'):
+            if self.movement.path:
+                if self.movement.turn_rate:
+                    radians = math.radians(self.movement.heading)
+                    dx, dy = math.cos(radians), math.sin(radians)
+                target = voxel_heading_from_grid(dx, dy, map_system.tile_width, map_system.tile_height)
+                if target is not None:
+                    turn_rate = max(1, getattr(self.unit_type,'turn_rate',5)) * 2.0
+                    self.hull_heading = approach_heading(self.hull_heading, target, turn_rate*max(0,dt))
+            if self.attack_target is None:
+                self.turret_heading = self.hull_heading
+            if moving or self.fire_time>0 or getattr(self,'docking',False):
+                self.voxel_time += max(0,dt)
+        self.animation_time = self.animation_time + max(0, dt) if moving else 0.0
+        sequence = self.walk_sequence if moving and self.walk_sequence else self.ready_sequence
+        self.current_frame = sequence.frame(self.facing, self.animation_time, len(self.shp.frames))
+        if not moving and self.fire_time > 0 and self.fire_sequence:
+            elapsed = self.fire_sequence.count/self.fire_sequence.fps-self.fire_time
+            self.current_frame = self.fire_sequence.frame(self.facing, elapsed, len(self.shp.frames))
+
+    def screen_position(self, map_system):
+        x, y = map_system.grid_to_screen(self.grid_x, self.grid_y)
+        return x + self.pixel_offset_x, y + self.pixel_offset_y
+
+    def sprite_image(self):
+        if hasattr(self.shp,'image'):
+            return self.shp.image(int(self.voxel_time*15),round(self.hull_heading),round(self.turret_heading),self.barrel_elevation)
+        return self.shp.frames[self.current_frame % len(self.shp.frames)]
+
+    def sprite_rect(self, map_system):
+        if not self.shp.frames:
+            return None
+        image = self.sprite_image()
+        x, y = self.screen_position(map_system)
+        return image.get_rect(midbottom=(x, y + map_system.tile_height // 2))
+
+    def sprite_probe(self):
+        # VoxelSprite uses the same canvas size for every heading/HVA frame.
+        if not self.shp.frames:
+            return None
+        if hasattr(self.shp, 'image'):
+            return self.shp.frames[0]
+        return self.shp.frames[self.current_frame % len(self.shp.frames)]
+
+    def hit_test(self, pos, map_system):
+        probe = self.sprite_probe()
+        if probe is None:
+            return False
+        x, y = self.screen_position(map_system)
+        # Reject unrelated units before requesting an expensive voxel raster.
+        rect = probe.get_rect(midbottom=(x, y + map_system.tile_height // 2))
+        if not rect.collidepoint(pos):
+            return False
+        return self.sprite_rect(map_system).collidepoint(pos)
+
+    def draw(self, surface, map_system):
+        if not self.shp.frames:
+            return
+        x,y=self.screen_position(map_system)
+        # Voxel canvases all have the same dimensions. Cull before CPU rasterization.
+        probe=self.sprite_probe()
+        bounds=probe.get_rect(midbottom=(x,y+map_system.tile_height//2))
+        if not surface.get_rect().colliderect(bounds.inflate(48,32)):
+            return
+        image=self.sprite_image()
+        rect=image.get_rect(midbottom=(x,y+map_system.tile_height//2))
+        if self.selected:
+            x, y = self.screen_position(map_system)
+            pygame.draw.ellipse(surface, (80, 255, 80),
+                                (int(x)-12, int(y)+3, 24, 12), 2)
+        surface.blit(image, rect)
+        if self.selected:
+            # SHP frames have transparent padding; select the actual sprite.
+            visible=image.get_bounding_rect(min_alpha=1).move(rect.x,rect.y).inflate(4,4)
+            if visible.width>4 and visible.height>4:
+                n=max(2,min(7,visible.width//3,visible.height//3))
+                for x,y,dx,dy in ((visible.left,visible.top,1,1),(visible.right-1,visible.top,-1,1),(visible.left,visible.bottom-1,1,-1),(visible.right-1,visible.bottom-1,-1,-1)):
+                    pygame.draw.line(surface,(80,255,80),(x,y),(x+dx*n,y))
+                    pygame.draw.line(surface,(80,255,80),(x,y),(x,y+dy*n))
+        if self.selected or self.health < self.max_health:
+            width = max(16, min(40, rect.width))
+            art_bounds=image.get_bounding_rect(min_alpha=1).move(rect.x,rect.y)
+            bar = pygame.Rect(art_bounds.centerx-width//2, art_bounds.top-6, width, 4)
+            pygame.draw.rect(surface, (45,45,45), bar)
+            ratio = max(0, min(1, self.health/max(1,self.max_health)))
+            pygame.draw.rect(surface, (70,210,70) if ratio > .5 else (230,165,45) if ratio > .25 else (220,55,55),
+                             (bar.x,bar.y,int(width*ratio),bar.height))
