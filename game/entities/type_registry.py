@@ -45,6 +45,13 @@ class EntityType:
     ready: Sequence
     walk: Sequence | None
     fire: Sequence | None = None
+    turn_rate: int = 5
+    speed_type: str = 'track'
+    sight: int = 5
+    cloaked: bool = False
+    detector: bool = False
+    turret: bool = False
+    turret_offset: int = 0
 
 
 class TypeRegistry:
@@ -53,6 +60,7 @@ class TypeRegistry:
 
     def __init__(self, rules, art):
         self.rules = rules
+        self.art = art
         self.types = {}
         for group, category in self.groups.items():
             for identifier in rules.section(group).values():
@@ -77,7 +85,12 @@ class TypeRegistry:
                     r.get('secondary', ''), a.get('voxel', 'no').lower() in ('yes', 'true', '1'),
                     foundation, sequence(seq.get('ready'), Sequence()),
                     sequence(seq.get('walk'), None),
-                    sequence(seq.get('fireup'), None))
+                    sequence(seq.get('fireup'), None),
+                    max(1,integer(r,'rot',5)),r.get('speedtype','track').casefold(),
+                    max(1,min(20,integer(r,'sight',5))),
+                    r.get('cloakable','no').casefold()=='yes',
+                    r.get('sensors','no').casefold()=='yes',
+                    r.get('turret','no').casefold()=='yes',integer(a,'turretoffset',0))
                 self.types[identifier.casefold()] = entry
 
     def get(self, identifier):
