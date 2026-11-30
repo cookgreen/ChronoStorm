@@ -13,6 +13,7 @@ class BaseController:
         self.ore = {}
         self.message = ''
         self.placing = False
+        self.transport = None
         self.player = self.house(world.player_owner,country,credits)
         self.sync()
 
@@ -114,7 +115,7 @@ class BaseController:
     def spawn(self, house, spec):
         blocked = self.world.blocked_cells() | self.occupied()
         for b in house.buildings:
-            if b.build_spec.factory.casefold() != 'infantrytype':
+            if b.build_spec.factory.casefold() != ('unittype' if spec.category=='vehicle' else 'infantrytype'):
                 continue
             cells = footprint((b.grid_x,b.grid_y),b.build_spec.foundation)
             adjacent = {(x+dx,y+dy) for x,y in cells
@@ -135,5 +136,8 @@ class BaseController:
     def update(self, dt):
         self.sync()
         for house in self.houses.values():
-            mine(house,self.ore,dt)
+            if self.transport is None:
+                mine(house,self.ore,dt)
             house.update(dt,lambda spec: self.spawn(house,spec))
+        if self.transport is not None:
+            self.transport.update(dt)
