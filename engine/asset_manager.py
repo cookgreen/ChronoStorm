@@ -16,6 +16,7 @@ class AssetManager:
         count = 0
         for file_id in mix_parser.files.keys():
             self.file_index[file_id] = mix_parser
+            self.cache.pop(file_id, None)
             count += 1
             
         print(f"成功挂载 {mix_name}, 新增 {count} 个文件索引. 全局资源池: {len(self.file_index)}")
