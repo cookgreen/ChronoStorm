@@ -14,6 +14,8 @@ class BaseController:
         self.message = ''
         self.placing = False
         self.transport = None
+        self.stock_options = False
+        self.registry = None
         self.player = self.house(world.player_owner,country,credits)
         self.sync()
 
@@ -74,7 +76,12 @@ class BaseController:
             [s for s in available if s.category == 'building' and s.refinery],
             [s for s in available if s.category == 'infantry'],
         ]
-        preferred = ('napowr','gapowr','nahand','gapile','narefn','garefn','e2','e1')
+        if self.stock_options:
+            groups.extend([[s for s in available if s.category=='building' and s.factory.casefold()=='unittype'],
+                           [s for s in available if s.category=='vehicle' and s.id.casefold() in ('htnk','mtnk')],
+                           [s for s in available if s.category=='vehicle' and s.id.casefold() in ('harv','cmin')],
+                           [s for s in available if s.id.casefold() in ('naradr','gaairc','napsis')]])
+        preferred = ('napowr','gapowr','nahand','gapile','narefn','garefn','e2','e1','naweap','gaweap','htnk','mtnk','harv','cmin','naradr','gaairc')
         return [min(group,key=lambda s:(not self.player.meets(s),
                    preferred.index(s.id.casefold()) if s.id.casefold() in preferred else 99,
                    s.cost,s.id)) if group else None for group in groups]
@@ -101,7 +108,11 @@ class BaseController:
                 self.message = 'Invalid placement'
             return False
         def complete(spec):
-            building = self.factory.create(spec.id,*cell,house.name)
+            try:
+                building = self.factory.create(spec.id,*cell,house.name)
+            except (KeyError,FileNotFoundError,ValueError,NotImplementedError) as exc:
+                self.message='Build art failed: '+str(exc)
+                return False
             self.world.add_building(building)
             return True
         if house.place(complete):
@@ -129,6 +140,10 @@ class BaseController:
                     self.message = 'Spawn failed: '+str(exc)
                     return False
                 unit.owner = house.name
+                size=getattr(unit.movement,'footprint',(1,1))
+                used=footprint(cell,size)
+                if used&blocked or not all(self.world.map.contains(c) for c in used):
+                    continue
                 self.world.add_unit(unit)
                 return True
         return False
