@@ -60,7 +60,7 @@ class EngineCore:
         self.map_data=None
         if map_path:
             source=Path(map_path)
-            raw=source.read_bytes() if source.is_file() else self.assets.get_file(map_path)
+            raw=self.assets.read_map_reference(map_path) if map_path.startswith('mix:') else (source.read_bytes() if source.is_file() else self.assets.get_file(map_path))
             if not raw: raise FileNotFoundError(map_path)
             self.map_data=MapData(raw)
         theater=self.map_data.theater if self.map_data else 'TEMPERATE'
