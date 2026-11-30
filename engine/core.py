@@ -4,6 +4,8 @@ import sys
 import ra2mix
 from config.config_loader import game_config
 from game.world.world import World
+from game.world.terrain import TerrainAtlas
+from parsers.map_parser import MapData
 from game.entities.unit import Unit
 from game.entities.animation import Sequence
 from game.entities.type_registry import TypeRegistry
@@ -24,7 +26,7 @@ class DummyGameState:
         self.has_power = False
 
 class EngineCore:
-    def __init__(self):
+    def __init__(self, map_path=None):
         pygame.init()
         win_cfg = game_config.settings["window"]
         self.screen = pygame.display.set_mode((win_cfg["width"], win_cfg["height"]), pygame.FULLSCREEN | pygame.SRCALPHA)
@@ -111,6 +113,9 @@ class EngineCore:
         self.game_world.add_building(self.allied_construction_yard)
         self.game_world.add_building(self.allied_refinary)
 
+        if map_path is not None:
+            self.load_map(map_path)
+
         self.sidebar_ui = UIManager(self.assets, self.sidebar_pal.colors)
         self.sidebar_ui.load_from_xml("data/sidebar_sov.xml")
 
@@ -118,6 +123,53 @@ class EngineCore:
         self.debug_ui.load_from_xml("data/debug_panel.xml")
 
     
+    def load_map(self, path):
+        data = MapData.from_file(path)
+        self.map_data = data
+        atlas = TerrainAtlas(self.assets, data.theater)
+        world = World(data.rows, data.cols, None)
+        world.map.attach_terrain(data, atlas)
+        for raw_cell in data.terrain_objects:
+            if raw_cell in data.tiles:
+                world.map_markers.append((data.normalize(*raw_cell), (160,180,80)))
+        for placement in data.placements:
+            if placement.kind == 'Infantry' or (placement.x, placement.y) not in data.tiles:
+                continue
+            cell = data.normalize(placement.x, placement.y)
+            if placement.kind == 'Structures':
+                width, height = 1, 1
+                if self.type_registry:
+                    try:
+                        width, height = self.type_registry.get(placement.identifier).foundation
+                    except KeyError:
+                        pass
+                world.map.terrain_blocked.update((cell[0]+dx,cell[1]+dy)
+                                                  for dx in range(width) for dy in range(height))
+            world.map_markers.append((cell, (220,160,70)))
+        for placement in data.placements:
+            if placement.kind != 'Infantry' or (placement.x,placement.y) not in data.tiles:
+                continue
+            x,y = data.normalize(placement.x,placement.y)
+            if self.unit_factory and (x,y) not in world.map.terrain_blocked and not any(
+                    u.movement.cell == (x,y) for u in world.units):
+                try:
+                    unit = self.unit_factory.create(placement.identifier,x,y)
+                    unit.owner = placement.owner
+                    unit.health = max(0,min(unit.max_health,unit.max_health*placement.health//256))
+                    world.add_unit(unit)
+                    continue
+                except (KeyError, FileNotFoundError, NotImplementedError, ValueError) as exc:
+                    print(f'Map infantry {placement.identifier}: {exc}')
+            world.map_markers.append(((x,y),(220,160,70)))
+        for cell, value in data.overlays.items():
+            if value != 255:
+                world.map_markers.append((data.normalize(*cell),(140,160,200)))
+        self.game_world = world
+        start = next((data.normalize(*cell) for _,cell in sorted(data.waypoints.items())
+                      if cell in data.tiles), world.map.draw_order[len(world.map.draw_order)//2])
+        world.map.center_on(start,(max(1,self.screen.get_width()-168),self.screen.get_height()))
+        print(f'Loaded {data.name}: {len(data.tiles)} cells, {len(world.units)} infantry; markers are placeholders')
+
     def create_demo_infantry(self, identifier, x, y):
         if self.unit_factory is not None:
             for candidate in dict.fromkeys((identifier, 'E2')):
@@ -174,6 +226,12 @@ class EngineCore:
                            max(1, abs(x-pos[0])), max(1, abs(y-pos[1])))
 
     def update(self, dt, mouse_pos, is_ui_hovered):
+        if self.drag_start is None:
+            keys = pygame.key.get_pressed()
+            dx = (int(keys[pygame.K_LEFT])-int(keys[pygame.K_RIGHT]))*500*dt
+            dy = (int(keys[pygame.K_UP])-int(keys[pygame.K_DOWN]))*500*dt
+            if dx or dy:
+                self.game_world.map.pan(dx,dy,(max(1,self.screen.get_width()-168),self.screen.get_height()))
         self.game_world.update(mouse_pos, is_ui_hovered, dt)
         self.sidebar_ui.update(dt, self.game_state)
         self.debug_ui.update(dt, self.game_state)
