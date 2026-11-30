@@ -16,9 +16,12 @@ class UIManager:
         self.assets = assets
         self.pal_colors = ui_palette_colors
         
-        display_info = pygame.display.Info()
-        screen_width = display_info.current_w
-        screen_height = display_info.current_h
+        display = pygame.display.get_surface()
+        if display is not None:
+            screen_width, screen_height = display.get_size()
+        else:
+            display_info = pygame.display.Info()
+            screen_width, screen_height = display_info.current_w, display_info.current_h
         
         self.screen_width = screen_width
         self.screen_height = screen_height
