@@ -1,9 +1,9 @@
 """Original-art battle setup on actual TMP terrain or a stock map."""
 from types import SimpleNamespace
-from heapq import nsmallest
+from game.world.pathfinding import nearest_reachable
 from game.world.stock_setup import faction_of
 from game.world.economy import footprint
-from game.world.formation import occupied_cells
+from game.world.formation import occupied_cells, anchor_blocked
 from game.world.combat import hostile, distance, available_weapons
 
 PROFILES={
@@ -25,7 +25,12 @@ def flat_terrain(atlas, size=32):
 
 def free_origins(world, size, near, radius=None, ore=()):
     blocked=world.blocked_cells()|set(ore)|set().union(*(occupied_cells(u.movement) for u in world.units))
-    cells=world.map.tiles if world.map.tiles is not None else ((x,y) for x in range(world.map.cols) for y in range(world.map.rows))
+    if radius is not None:
+        cells=((x,y) for x in range(max(0,near[0]-radius),min(world.map.cols,near[0]+radius+1))
+               for y in range(max(0,near[1]-radius),min(world.map.rows,near[1]+radius+1))
+               if abs(x-near[0])+abs(y-near[1])<=radius and world.map.contains((x,y)))
+    else:
+        cells=world.map.tiles if world.map.tiles is not None else ((x,y) for x in range(world.map.cols) for y in range(world.map.rows))
     for cell in sorted(cells,key=lambda c:(abs(c[0]-near[0])+abs(c[1]-near[1]),c)):
         if radius is not None and abs(cell[0]-near[0])+abs(cell[1]-near[1])>radius:
             break
@@ -65,6 +70,7 @@ class StockAI:
         self.attack_size=attack_size
         self.elapsed=0
         self.raiding=False
+        self.scout_cursor=0
 
     def update(self,dt):
         self.elapsed+=dt
@@ -96,17 +102,25 @@ class StockAI:
         if len(fighters)>=self.attack_size: self.raiding=True
         intel=w.intelligence
         enemies=[v for v in w.units+w.buildings if v.health>0 and hostile(SimpleNamespace(owner=h.name),v,w.allies) and (intel is None or intel.sees(h.name,v))]
+        threats=[v for v in enemies if any(distance(v,b)<6 for b in h.buildings)]
+        scouts=[]
         for u in fighters:
-            threats=[v for v in enemies if any(distance(v,b)<6 for b in h.buildings)]
             targets=[v for v in (threats or (enemies if self.raiding else [])) if available_weapons(u,v)]
             if targets:
                 target=min(targets,key=lambda v:distance(u,v))
                 if u.attack_target is not target:
                     u.attack_target=target;u.stop();u.chase_retry=0
             elif self.raiding and not u.movement.path and intel:
-                explored=intel.for_owner(h.name).explored
+                scouts.append(u)
+        # Schedule at most two exploration searches per AI tick, round robin.
+        if scouts:
+            offset=self.scout_cursor%len(scouts)
+            ordered=scouts[offset:]+scouts[:offset]
+            explored=intel.for_owner(h.name).explored
+            for u in ordered[:2]:
                 blocked=w.blocked_cells(u)|w.occupied_by_others(u)
-                choices=(c for c in w.map.tiles if c not in explored and c not in blocked)
-                x,y=u.grid_x,u.grid_y
-                for c in nsmallest(20,choices,key=lambda c:(abs(c[0]-x)+abs(c[1]-y),c)):
-                    if u.move_to(c,w.map,blocked): break
+                anchors=anchor_blocked(blocked,w.map.cols,w.map.rows,u.movement.footprint)
+                goal=nearest_reachable(u.movement.cell,w.map.cols,w.map.rows,anchors,
+                    lambda c:c not in explored and w.map.contains(c))
+                if goal is not None: u.move_to(goal,w.map,blocked)
+            self.scout_cursor+=min(2,len(scouts))
