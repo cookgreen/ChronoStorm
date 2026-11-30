@@ -19,8 +19,10 @@ class ShpParser:
     MAX_DIMENSION = 4096
     MAX_FRAMES = 4096
 
-    def __init__(self, data_bytes, pal_colors):
+    def __init__(self, data_bytes, pal_colors, *, allow_rle_tail_pixel=False):
         self.pal_colors = pal_colors
+        self.allow_rle_tail_pixel = allow_rle_tail_pixel
+        self.rle_tail_pixels = 0
         self.frames = []
         self.shadow_frames = []
         self.frame_colors = []
@@ -165,8 +167,7 @@ class ShpParser:
             output.extend(row)
         return bytes(output)
 
-    @staticmethod
-    def _decompress_rle_data(stream, frame_width, frame_height):
+    def _decompress_rle_data(self, stream, frame_width, frame_height):
         """Decode TS/RA2 RLE-Zero, whose row lengths include their 2-byte header."""
         output = bytearray()
         for row_index in range(frame_height):
@@ -174,7 +175,8 @@ class ShpParser:
             if len(length_bytes) != 2:
                 raise ValueError("Truncated RLE-Zero row header")
             row_length = struct.unpack("<H", length_bytes)[0]
-            if row_length < 2 or row_length > frame_width * 2 + 2:
+            max_width = frame_width + int(self.allow_rle_tail_pixel)
+            if row_length < 2 or row_length > max_width * 2 + 2:
                 raise ValueError("Invalid RLE-Zero row length")
             encoded = stream.read(row_length - 2)
             if len(encoded) != row_length - 2:
@@ -195,11 +197,20 @@ class ShpParser:
                 else:
                     line.append(value)
                 if len(line) > frame_width:
-                    raise ValueError(
-                        f"RLE-Zero row exceeds frame width: row={row_index}, "
-                        f"decoded={len(line)}, width={frame_width}, "
-                        f"encoded={len(encoded)}, token_offset={pos-1}"
-                    )
+                    # Retail LOBRDG samples report exactly one extra pixel
+                    # at the final token, including even-width crops.
+                    # Restrict this workaround to explicitly opted-in art.
+                    if (self.allow_rle_tail_pixel and len(line) == frame_width + 1
+                            and pos == len(encoded)):
+                        line.pop()
+                        self.rle_tail_pixels += 1
+                    else:
+                        raise ValueError(
+                            f"RLE-Zero row exceeds frame width: row={row_index}, "
+                            f"decoded={len(line)}, width={frame_width}, "
+                            f"encoded={len(encoded)}, token_offset={pos-1}, "
+                            f"row_tail={encoded[-24:].hex(' ')}"
+                        )
             if len(line) < frame_width:
                 line.extend(b"\x00" * (frame_width - len(line)))
             output.extend(line)

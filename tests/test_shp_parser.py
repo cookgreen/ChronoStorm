@@ -138,6 +138,39 @@ class ShpFormatTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "row=0, decoded=5, width=4"):
             ShpParser(data, self.palette)
 
+    def test_low_bridge_tail_pixel_is_bounded_per_row(self):
+        for width in (116, 117, 118, 124):
+            # Both a final zero-run overflow and a final literal overflow.
+            rows = [bytes((9, 0, width)), bytes((0, width, 7))]
+            payload = b"".join(struct.pack("<H", len(row)+2)+row for row in rows)
+            data = make_shp(width, 2, [frame(3, payload)])
+            with self.subTest(width=width):
+                with self.assertRaises(ValueError):
+                    ShpParser(data, self.palette)
+                sprite = ShpParser(data, self.palette, allow_rle_tail_pixel=True)
+                self.assertEqual(sprite.raw_frames[0], bytes((9,))+bytes(width*2-1))
+                self.assertEqual(sprite.rle_tail_pixels, 2)
+                self.assertEqual(sprite.frames[0].get_at((0,1)).a, 0)
+
+    def test_bridge_compatibility_rejects_larger_or_nonterminal_overflow(self):
+        for row in (bytes((0, 6)), bytes((0, 5, 7))):
+            payload = struct.pack("<H", len(row)+2)+row
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                ShpParser(make_shp(4, 1, [frame(3, payload)]), self.palette,
+                          allow_rle_tail_pixel=True)
+
+    def test_bridge_loader_enables_compatibility_only_for_low_bridges(self):
+        from types import SimpleNamespace
+        from game.world.stock_art import StockArt
+        row = bytes((9, 0, 4))
+        raw = make_shp(4, 1, [frame(3, struct.pack("<H", len(row)+2)+row)])
+        assets = SimpleNamespace(get_file=lambda name: raw)
+        registry = SimpleNamespace(art=SimpleNamespace(section=lambda name: {}))
+        art = StockArt(assets, registry, self.palette, "tem")
+        self.assertEqual(art.sprite("LOBRDG01")[0].get_at((0,0)).r, 9)
+        with self.assertRaises(ValueError):
+            art.sprite("TREE04")
+
     def test_rejects_truncated_frame_table(self):
         with self.assertRaises(ValueError):
             ShpParser(struct.pack("<HHHH", 0, 2, 2, 1), self.palette)

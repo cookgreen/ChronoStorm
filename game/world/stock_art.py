@@ -21,7 +21,13 @@ class StockArt:
                 raw=self.assets.get_file(filename)
                 if raw:
                     try:
-                        frames=ShpParser(raw,self.palette).frames
+                        # Retail low bridges can contain a one-pixel scanline
+                        # tail outside the declared crop. Other art stays strict.
+                        low_bridge = key.startswith('lobrdg') and key[6:].isdigit()
+                        sprite=ShpParser(raw,self.palette,allow_rle_tail_pixel=low_bridge)
+                        frames=sprite.frames
+                        if sprite.rle_tail_pixels:
+                            print(f'SHP compatibility: {filename}: discarded one tail pixel on {sprite.rle_tail_pixels} rows')
                     except ValueError as exc:
                         raise ValueError(f'{filename}: {exc}') from exc
                     if frames:
