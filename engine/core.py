@@ -1,7 +1,6 @@
 import pygame
 import os
 import sys
-import ra2mix
 from config.config_loader import game_config
 from game.world.world import World
 from game.world.base_controller import BaseController
@@ -21,9 +20,10 @@ from parsers.pal_parser import PalParser
 from parsers.shp_parser import ShpParser
 from parsers.mix_parser import MixParser
 from engine.asset_manager import AssetManager
+from engine.resource_layout import mount_install
 
 class EngineCore:
-    def __init__(self, map_path=None):
+    def __init__(self, map_path=None, edition='ra2', asset_dir='assets/mix'):
         pygame.init()
         win_cfg = game_config.settings["window"]
         self.screen = pygame.display.set_mode((win_cfg["width"], win_cfg["height"]), pygame.FULLSCREEN | pygame.SRCALPHA)
@@ -41,24 +41,7 @@ class EngineCore:
         
         self.assets = AssetManager()
         
-        ra2_mix_filepath = "assets/mix/ra2.mix" 
-        lang_mix_filepath = "assets/mix/lang.mix" 
-        ra2md_mix_filepath = "assets/mix/ra2md.mix" 
-        langmd_mix_filepath = "assets/mix/langmd.mix" 
-        
-        # 1. 挂载根目录的主干包
-        self.assets.mount_from_filepath(ra2_mix_filepath, "ra2.mix")
-        
-        sub_mixes = ["cache.mix", "conquer.mix", "generic.mix", "isogen.mix", 
-                     "isosnow.mix", "isosnow.mix", "isotemp.mix", "isourb.mix",
-                     "load.mix", "local.mix", "netural.mix", "sidec01.mix", "sidec02.mix",
-                     "sidenc01.mix", "sidenc02.mix", "sno.mix", "snow.mix", "tem.mix",
-                     "temperat.mix", "urb.mix", "urban.mix"]
-        for mix_name in sub_mixes:
-            mix_bytes = self.assets.get_file(mix_name)
-            if mix_bytes:
-                self.assets.mount_from_bytes(mix_bytes, mix_name)
-        
+        mount_install(self.assets,asset_dir,edition)
         sidebar_pal_bytes = self.assets.get_file("sidebar.pal")
         unittem_pal_bytes = self.assets.get_file("unittem.pal")
         isotem_pal_bytes = self.assets.get_file("unittem.pal")
@@ -75,7 +58,7 @@ class EngineCore:
         self.unit_factory = None
         self.weapon_registry = None
         try:
-            self.type_registry = TypeRegistry.load(self.assets)
+            self.type_registry = TypeRegistry.load(self.assets, rules_name='rulesmd.ini' if edition=='yr' else 'rules.ini', art_name='artmd.ini' if edition=='yr' else 'art.ini')
             self.unit_factory = UnitFactory(self.type_registry, self.assets, self.unit_pal.colors)
             self.weapon_registry = WeaponRegistry(self.type_registry.rules, self.type_registry.types.values())
             print(f'Loaded {len(self.type_registry.types)} entity types')
@@ -151,7 +134,7 @@ class EngineCore:
             if raw_cell in data.tiles:
                 world.map_markers.append((data.normalize(*raw_cell), (160,180,80)))
         for placement in data.placements:
-            if placement.kind == 'Infantry' or (placement.x, placement.y) not in data.tiles:
+            if placement.kind in ('Infantry','Units') or (placement.x, placement.y) not in data.tiles:
                 continue
             cell = data.normalize(placement.x, placement.y)
             if placement.kind == 'Structures':
@@ -174,7 +157,7 @@ class EngineCore:
                                                   for dx in range(width) for dy in range(height))
             world.map_markers.append((cell, (220,160,70)))
         for placement in data.placements:
-            if placement.kind != 'Infantry' or (placement.x,placement.y) not in data.tiles:
+            if placement.kind not in ('Infantry','Units') or (placement.x,placement.y) not in data.tiles:
                 continue
             x,y = data.normalize(placement.x,placement.y)
             if self.unit_factory and (x,y) not in world.map.terrain_blocked and not any(
@@ -203,7 +186,7 @@ class EngineCore:
         start = next((data.normalize(*cell) for _,cell in sorted(data.waypoints.items())
                       if cell in data.tiles), world.map.draw_order[len(world.map.draw_order)//2])
         world.map.center_on(start,(max(1,self.screen.get_width()-168),self.screen.get_height()))
-        print(f'Loaded {data.name}: {len(data.tiles)} cells, {len(world.units)} infantry; markers are placeholders')
+        print(f'Loaded {data.name}: {len(data.tiles)} cells, {len(world.units)} mobile units; markers are placeholders')
 
     def create_produced_unit(self, identifier, x, y):
         if self.unit_factory is not None and identifier.casefold() in self.type_registry.types:
