@@ -22,7 +22,15 @@ class UnitFactory:
                 hva = self.assets.get_file(key+'.hva')
                 if not vxl or not hva:
                     raise FileNotFoundError(key+'.vxl/.hva')
-                self.sprites[key+'.vxl'] = sprite_from_voxel(vxl,hva,self.palette)
+                def part(suffix):
+                    geometry = self.assets.get_file(key+suffix+'.vxl')
+                    if not geometry: return None
+                    motion = self.assets.get_file(key+suffix+'.hva')
+                    if not motion: raise FileNotFoundError(key+suffix+'.hva')
+                    return geometry,motion
+                self.sprites[key+'.vxl'] = sprite_from_voxel(vxl,hva,self.palette,
+                    turret=part('tur') if spec.turret else None,
+                    barrel=part('barl') if spec.turret else None,turret_offset=spec.turret_offset)
             return Unit(self.sprites[key+'.vxl'],x,y,speed=max(.1,spec.speed/2),unit_type=spec)
         key = spec.image.lower()
         filename = key if key.endswith('.shp') else key + '.shp'
