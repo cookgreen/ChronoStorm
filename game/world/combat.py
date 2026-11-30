@@ -1,0 +1,155 @@
+"""Data-driven infantry weapons and deterministic single-hit combat."""
+from dataclasses import dataclass
+from math import hypot, isfinite
+
+ARMORS = ('none','flak','plate','light','medium','heavy','wood','steel',
+          'concrete','special_1','special_2')
+TICKS_PER_SECOND = 15.0  # provisional RA2 game tick conversion
+
+
+def number(value, default):
+    try:
+        result = float(value)
+        return result if isfinite(result) else default
+    except (TypeError, ValueError):
+        return default
+
+
+@dataclass(frozen=True)
+class Warhead:
+    id: str
+    verses: tuple = (1.0,) * len(ARMORS)
+
+    def multiplier(self, armor):
+        try:
+            return self.verses[ARMORS.index(armor.casefold())]
+        except (ValueError, IndexError):
+            return 1.0
+
+
+@dataclass(frozen=True)
+class Projectile:
+    id: str
+    ground: bool = True
+    air: bool = False
+    invisible: bool = False
+
+
+@dataclass(frozen=True)
+class Weapon:
+    id: str
+    damage: float
+    range: float
+    cooldown: float
+    warhead: Warhead
+    projectile: Projectile
+    minimum_range: float = 0.0
+
+
+class WeaponRegistry:
+    def __init__(self, rules, types):
+        self.weapons = {}
+        self.warheads = {}
+        self.projectiles = {}
+        for spec in types:
+            for identifier in (spec.primary, spec.secondary):
+                if not identifier or identifier.casefold() in self.weapons:
+                    continue
+                w = rules.section(identifier)
+                if not w:
+                    continue
+                wh_id = w.get('warhead','')
+                p_id = w.get('projectile','')
+                wh_data = rules.section(wh_id)
+                p_data = rules.section(p_id)
+                if not wh_data or not p_data:
+                    continue
+                verses = []
+                for value in wh_data.get('verses','').split(','):
+                    value = value.strip()
+                    verses.append(max(0.0, number(value[:-1],100)/100
+                                      if value.endswith('%') else number(value,1)))
+                wh = Warhead(wh_id, tuple((verses+[1.0]*11)[:11]))
+                def flag(key, default):
+                    return p_data.get(key,default).casefold() in ('yes','true','1')
+                projectile = Projectile(p_id, flag('ag','yes'), flag('aa','no'),
+                                        flag('invisible','no'))
+                weapon = Weapon(identifier, max(0,number(w.get('damage'),0)),
+                                max(0,number(w.get('range'),0)),
+                                max(1,number(w.get('rof'),30))/TICKS_PER_SECOND,
+                                wh, projectile, max(0,number(w.get('minimumrange'),0)))
+                self.warheads[wh_id.casefold()] = wh
+                self.projectiles[p_id.casefold()] = projectile
+                self.weapons[identifier.casefold()] = weapon
+
+    def get(self, identifier):
+        return self.weapons.get(identifier.casefold())
+
+
+def demo_weapon():
+    return Weapon('DemoRifle', 12, 4, 0.6, Warhead('Demo'),
+                  Projectile('Demo', invisible=True))
+
+
+def distance(a, b):
+    return hypot(a.grid_x-b.grid_x, a.grid_y-b.grid_y)
+
+
+def hostile(a, b, allies=()):
+    first, second = a.owner.casefold(), b.owner.casefold()
+    return (a is not b and first != second
+            and first not in ('neutral','special','')
+            and second not in ('neutral','special','')
+            and (first,second) not in allies and (second,first) not in allies)
+
+
+def damage_for(weapon, armor):
+    return max(0, int(weapon.damage*weapon.warhead.multiplier(armor)+0.5))
+
+
+def available_weapons(unit, target):
+    return [w for w in unit.weapons if w.projectile.ground
+            and w.range >= w.minimum_range and damage_for(w,target.armor)>0]
+
+
+def in_range(weapon, distance):
+    return weapon.minimum_range <= distance <= weapon.range
+
+
+@dataclass(frozen=True)
+class Shot:
+    start: tuple
+    end: tuple
+    damage: int
+
+
+def combat_step(units, dt, allies=()):
+    """One simulation step. Damage resolves together so mutual kills work."""
+    live = [u for u in units if u.health > 0]
+    pending = []
+    for u in live:
+        u.cooldown = max(0.0, u.cooldown-max(0,dt))
+        target = u.attack_target
+        if target not in live or (target is not None and not hostile(u,target,allies)):
+            u.attack_target = target = None
+        if u.movement.path:
+            continue
+        if target is None:
+            candidates = [v for v in live if hostile(u,v,allies) and any(
+                in_range(w,distance(u,v)) for w in available_weapons(u,v))]
+            target = min(candidates,key=lambda v:distance(u,v),default=None)
+        if target is None:
+            continue
+        d = distance(u,target)
+        weapon = next((w for w in available_weapons(u,target) if in_range(w,d)),None)
+        if weapon is None:
+            continue
+        u.face_target(target)
+        if u.cooldown > 1e-9:
+            continue
+        damage = damage_for(weapon,target.armor)
+        u.cooldown = weapon.cooldown
+        pending.append((target,Shot((u.grid_x,u.grid_y),(target.grid_x,target.grid_y),damage)))
+    for target,shot in pending:
+        target.health = max(0,target.health-shot.damage)
+    return [shot for _,shot in pending]
