@@ -4,7 +4,7 @@ from game.world.economy import BuildSpec, footprint
 from game.world.combat import hostile, distance, available_weapons
 
 
-def scenario_specs():
+def scenario_specs(extended=False):
     specs = [
         BuildSpec('YARD','building',0,1,(3,3),factory='BuildingType',name='Construction yard'),
         BuildSpec('POWER','building',300,3,(2,2),100,name='Power plant'),
@@ -12,6 +12,10 @@ def scenario_specs():
         BuildSpec('REFINERY','building',600,5,(2,2),-30,prerequisites=('POWER',),refinery=True,name='Refinery'),
         BuildSpec('RIFLE','infantry',100,2,prerequisites=('BARRACKS',),name='Infantry'),
     ]
+    if extended:
+        specs.extend([BuildSpec('FACTORY','building',700,5,(2,2),-30,'UnitType',('POWER',),name='Vehicle factory'),
+                      BuildSpec('TANK','vehicle',350,4,prerequisites=('FACTORY',),name='Tank'),
+                      BuildSpec('HARVESTER','vehicle',250,3,prerequisites=('FACTORY','REFINERY'),name='Harvester')])
     return {s.id.casefold():s for s in specs}
 
 
@@ -53,15 +57,22 @@ class SkirmishAI:
                     break
         elif not h.queues['building']:
             ids = {b.build_spec.id.casefold() for b in h.buildings}
-            for identifier in ('power','barracks','refinery'):
+            for identifier in (('power','barracks','refinery','factory') if 'factory' in self.economy.specs else ('power','barracks','refinery')):
                 if identifier not in ids:
                     h.enqueue(self.economy.specs[identifier])
                     break
         if len(units)+len(h.queues['infantry']) < 12 and not h.queues['infantry']:
             h.enqueue(self.economy.specs['rifle'])
+        if 'tank' in self.economy.specs and not h.queues['vehicle'] and len(units)<12:
+            if not any(getattr(u,'kind','RIFLE')=='HARVESTER' for u in units) and self.economy.ore:
+                h.enqueue(self.economy.specs['harvester'])
+            else:
+                h.enqueue(self.economy.specs['tank'])
         if len(units)>=self.attack_size or not h.buildings:
             self.raid_started = True
         for u in units:
+            if not u.weapons:
+                continue
             # Guard nearby buildings, then send the raid toward hostile assets.
             threats = [e for e in enemies if any(distance(e,b)<=5 for b in h.buildings)]
             pool = threats or (enemies if self.raid_started else [])
