@@ -45,6 +45,39 @@ class BaseController:
             if category == 'building':
                 self.placing = False
 
+    @property
+    def player_credits(self):
+        return self.player.credits
+
+    @property
+    def has_power(self):
+        return self.player.powered
+
+    @property
+    def has_radar_building(self):
+        return any(b.build_spec.id.casefold() in ('naradr','gaairc','napsis')
+                   for b in self.player.buildings)
+
+    @property
+    def has_radar(self):
+        return self.has_power and self.has_radar_building
+
+    def options(self):
+        country = (self.player.country or self.player.name).casefold()
+        available = [s for s in self.specs.values()
+                     if s.tech_level >= 0 and s.tech_level <= self.player.tech_level
+                     and (not s.owners or country in {o.casefold() for o in s.owners})]
+        groups = [
+            [s for s in available if s.category == 'building' and s.power > 0],
+            [s for s in available if s.category == 'building' and s.factory.casefold() == 'infantrytype'],
+            [s for s in available if s.category == 'building' and s.refinery],
+            [s for s in available if s.category == 'infantry'],
+        ]
+        preferred = ('napowr','gapowr','nahand','gapile','narefn','garefn','e2','e1')
+        return [min(group,key=lambda s:(not self.player.meets(s),
+                   preferred.index(s.id.casefold()) if s.id.casefold() in preferred else 99,
+                   s.cost,s.id)) if group else None for group in groups]
+
     def occupied(self):
         return set().union(*(occupied_cells(u.movement) for u in self.world.units if u.health > 0))
 
