@@ -34,7 +34,9 @@ class UnitFactory:
                 self.sprites[key+'.vxl'+suffix] = sprite_from_voxel(vxl,hva,palette,
                     turret=part('tur') if spec.turret else None,
                     barrel=part('barl') if spec.turret else None,turret_offset=spec.turret_offset)
-            return Unit(self.sprites[key+'.vxl'],x,y,speed=max(.1,spec.speed/2),unit_type=spec)
+            u=Unit(self.sprites[key+'.vxl'+suffix],x,y,speed=max(.1,spec.speed/2),unit_type=spec)
+            u.owner_art=lambda name:self.create(identifier,x,y,name).shp
+            return u
         key = spec.image.lower()
         filename = key if key.endswith('.shp') else key + '.shp'
         if filename+suffix not in self.sprites:
@@ -47,5 +49,7 @@ class UnitFactory:
             self.sprites[filename+suffix] = sprite
         # Temporary conversion; authentic locomotor timing is a later milestone.
         speed = max(0.1, spec.speed / 2) if spec.speed else 2.0
-        return Unit(self.sprites[filename], x, y, walk_sequence=spec.walk,
+        u=Unit(self.sprites[filename+suffix], x, y, walk_sequence=spec.walk,
                     ready_sequence=spec.ready, speed=speed, unit_type=spec)
+        u.owner_art=lambda name:self.create(identifier,x,y,name).shp
+        return u
