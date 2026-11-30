@@ -23,7 +23,8 @@ class World:
         self.intelligence = None
 
     def add_unit(self, unit):
-        if hasattr(unit,'owner_art') and unit.owner.casefold() in ('soviet','allied'):
+        from game.world.stock_setup import owner_color
+        if hasattr(unit,'owner_art') and owner_color(unit.owner) is not None:
             unit.shp=unit.owner_art(unit.owner)
         self.units.append(unit)
 
