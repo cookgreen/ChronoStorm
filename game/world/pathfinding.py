@@ -1,0 +1,50 @@
+"""Grid-only A* for ChronoStorm. No pygame dependency."""
+from heapq import heappop, heappush
+from itertools import count
+
+
+def find_path(start, goal, cols, rows, blocked=(), *, diagonal=True):
+    """Return cells after start through goal, or None if unreachable."""
+    blocked = set(blocked)
+
+    def free(cell):
+        x, y = cell
+        return 0 <= x < cols and 0 <= y < rows and cell not in blocked
+
+    if not free(start) or not free(goal):
+        return None
+
+    def heuristic(cell):
+        dx, dy = abs(cell[0] - goal[0]), abs(cell[1] - goal[1])
+        return 10 * max(dx, dy) + 4 * min(dx, dy) if diagonal else 10 * (dx + dy)
+
+    moves = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+    if diagonal:
+        moves += [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+    order = count()
+    frontier = [(heuristic(start), next(order), 0, start)]
+    costs = {start: 0}
+    parents = {}
+    while frontier:
+        _, _, cost, cell = heappop(frontier)
+        if cost != costs[cell]:
+            continue
+        if cell == goal:
+            path = []
+            while cell != start:
+                path.append(cell)
+                cell = parents[cell]
+            return path[::-1]
+        x, y = cell
+        for dx, dy in moves:
+            nxt = (x + dx, y + dy)
+            if not free(nxt):
+                continue
+            if dx and dy and not (free((x + dx, y)) and free((x, y + dy))):
+                continue
+            new_cost = cost + (14 if dx and dy else 10)
+            if new_cost < costs.get(nxt, float('inf')):
+                costs[nxt] = new_cost
+                parents[nxt] = cell
+                heappush(frontier, (new_cost + heuristic(nxt), next(order), new_cost, nxt))
+    return None
