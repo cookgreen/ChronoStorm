@@ -11,6 +11,6 @@
 			<Button name="BtnSell" x="84" y="8" width="52" height="32" image="sell.shp" />
 		</Panel>
         <Panel name="Bottom02" x="0" y="SCREEN_HEIGHT-15-26" width="168" height="26" bg_image="side3.shp" />
-        <Panel name="Bottom01" x="0" y="SCREEN_HEIGHT-15" width="168" height="63" bg_image="addon.shp" />
+        <Panel name="Bottom01" x="0" y="SCREEN_HEIGHT-15" width="168" height="15" bg_image="addon.shp" />
     </Panel>
 </UI>
