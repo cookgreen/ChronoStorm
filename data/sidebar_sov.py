@@ -72,30 +72,50 @@ class UIScript:
             
             main_sidebar.add_child(tile_panel)
 
-        # Compact text production controls over the original sidebar background.
-        labels = ['Power','Barracks','Refinery','Infantry','Place building','Cancel building','Cancel infantry']
-        row_height = min(34, available_height//len(labels))
-        if row_height < 18:
-            return
-        for i,label in enumerate(labels):
-            button = Button('Production'+str(i),4,start_y+i*row_height,160,row_height-2,label)
-            button.on_click = lambda index=i:self.production_clicked(index)
+        # Eight original-art production slots followed by queue controls.
+        row_height=min(48,(available_height-4*23)//4)
+        if row_height<24: row_height=max(18,available_height//8)
+        for i in range(8):
+            button=Button('Production'+str(i),4+(i%2)*80,start_y+(i//2)*row_height,78,row_height-2,'')
+            button.on_click=lambda index=i:self.production_clicked(index)
             main_sidebar.add_child(button)
             self.production_buttons.append(button)
+        self.control_buttons=[]
+        for i,label in enumerate(('Place building','Cancel build','Cancel inf','Cancel vehicle')):
+            button=Button('Control'+str(i),4,start_y+4*row_height+i*23,160,22,label)
+            button.on_click=lambda index=i:self.production_clicked(8+index)
+            main_sidebar.add_child(button)
+            self.control_buttons.append(button)
+        self.cameos={}
+        from parsers.pal_parser import PalParser
+        raw=self.ui_manager.assets.get_file('cameo.pal')
+        self.cameo_palette=PalParser(raw).colors if raw and len(raw)>=768 else self.ui_manager.pal_colors
+
+    def cameo(self,spec):
+        if spec.id not in self.cameos:
+            registry=self.game_state.registry
+            art=registry.art.section(registry.rules.get_string(spec.id,'Image',spec.id)) if registry else {}
+            name=art.get('cameo','')
+            image=None
+            if name:
+                raw=self.ui_manager.assets.get_file(name if name.lower().endswith('.shp') else name+'.shp')
+                if raw:
+                    try:
+                        frames=ShpParser(raw,self.cameo_palette).frames
+                        image=frames[0] if frames else None
+                    except (ValueError,IndexError,EOFError): pass
+            self.cameos[spec.id]=image
+        return self.cameos[spec.id]
 
     def production_clicked(self, index):
-        state = self.game_state
-        if state is None:
-            return
-        if index < 4:
-            if index < len(self.option_ids) and self.option_ids[index]:
-                state.enqueue(self.option_ids[index])
-        elif index == 4:
-            state.placing = state.player.ready_building() is not None
-        elif index == 5:
-            state.cancel('building')
-        elif index == 6:
-            state.cancel('infantry')
+        state=self.game_state
+        if state is None: return
+        if index<8:
+            if index<len(self.option_ids) and self.option_ids[index]: state.enqueue(self.option_ids[index])
+        elif index==8:
+            state.placing=state.player.ready_building() is not None
+        elif index in (9,10,11):
+            state.cancel(('building','infantry','vehicle')[index-9])
 
     def on_repair_clicked(self):
         print("玩家点击了维修按钮！准备切换鼠标指针状态...")
@@ -110,14 +130,20 @@ class UIScript:
         if self.production_buttons:
             options = game_state.options()
             self.option_ids = [s.id if s else None for s in options]
-            for i,spec in enumerate(options):
-                self.production_buttons[i].text = f'{spec.id} ${spec.cost}' if spec else 'Unavailable'
+            for i,button in enumerate(self.production_buttons):
+                spec=options[i] if i<len(options) else None
+                button.text=f'{spec.id} ${spec.cost}' if spec else 'Unavailable'
+                button.icon=self.cameo(spec) if spec else None
+                button.disabled=spec is None or bool(game_state.player.eligibility(spec))
+                button.progress=game_state.player.queues[spec.category][0].progress if spec and game_state.player.queues[spec.category] and game_state.player.queues[spec.category][0].spec.id==spec.id else 0
             bq = game_state.player.queues['building']
             iq = game_state.player.queues['infantry']
-            self.production_buttons[4].text = ('Place '+bq[0].spec.id if game_state.player.ready_building() else
+            self.control_buttons[0].text = ('Place '+bq[0].spec.id if game_state.player.ready_building() else
                 f'Build {int(bq[0].progress*100)}%' if bq else 'Place building')
-            self.production_buttons[5].text = f'Cancel build ({len(bq)})'
-            self.production_buttons[6].text = f'Cancel inf ({len(iq)})' + (f' {int(iq[0].progress*100)}%' if iq else '')
+            self.control_buttons[1].text = f'Cancel build ({len(bq)})'
+            self.control_buttons[2].text = f'Cancel inf ({len(iq)})' + (f' {int(iq[0].progress*100)}%' if iq else '')
+            vq=game_state.player.queues['vehicle']
+            self.control_buttons[3].text=f'Cancel vehicle ({len(vq)})'
         
         self.radar_panel.update(dt)
         
