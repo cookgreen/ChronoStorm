@@ -1,0 +1,74 @@
+"""Asset-independent skirmish rules and opponent controller."""
+from game.world.economy import BuildSpec, footprint
+from game.world.combat import hostile, distance, available_weapons
+
+
+def scenario_specs():
+    specs = [
+        BuildSpec('YARD','building',0,1,(3,3),factory='BuildingType',name='Construction yard'),
+        BuildSpec('POWER','building',300,3,(2,2),100,name='Power plant'),
+        BuildSpec('BARRACKS','building',400,4,(2,2),-20,'InfantryType',('POWER',),name='Barracks'),
+        BuildSpec('REFINERY','building',600,5,(2,2),-30,prerequisites=('POWER',),refinery=True,name='Refinery'),
+        BuildSpec('RIFLE','infantry',100,2,prerequisites=('BARRACKS',),name='Infantry'),
+    ]
+    return {s.id.casefold():s for s in specs}
+
+
+def match_result(world, player, opponent):
+    alive = {e.owner.casefold() for e in world.units+world.buildings if e.health > 0}
+    p, e = player.casefold() in alive, opponent.casefold() in alive
+    return 'playing' if p and e else 'victory' if p else 'defeat' if e else 'draw'
+
+
+class SkirmishAI:
+    def __init__(self, economy, owner, attack_size=5):
+        self.economy = economy
+        self.world = economy.world
+        self.house = economy.house(owner)
+        self.attack_size = attack_size
+        self.elapsed = 0.0
+        self.raid_started = False
+
+    def update(self, dt):
+        self.elapsed += max(0,dt)
+        if self.elapsed < 1:
+            return
+        self.elapsed %= 1
+        self.economy.sync()
+        h = self.house
+        units = [u for u in self.world.units if u.health > 0 and u.owner.casefold()==h.name.casefold()]
+        enemies = [e for e in self.world.units+self.world.buildings if e.health>0
+                   and hostile(h,e,self.world.allies)]
+        if not enemies:
+            return
+        ready = h.ready_building()
+        if ready:
+            own = set().union(*(footprint((b.grid_x,b.grid_y),b.build_spec.foundation) for b in h.buildings))
+            # Prefer near-base locations, then coordinates for repeatability.
+            candidates = {(x+dx,y+dy) for x,y in own for dx in range(-4,5) for dy in range(-4,5)}
+            candidates = sorted(candidates,key=lambda c:(min(abs(c[0]-x)+abs(c[1]-y) for x,y in own),c))
+            for cell in candidates:
+                if self.economy.place(cell,h):
+                    break
+        elif not h.queues['building']:
+            ids = {b.build_spec.id.casefold() for b in h.buildings}
+            for identifier in ('power','barracks','refinery'):
+                if identifier not in ids:
+                    h.enqueue(self.economy.specs[identifier])
+                    break
+        if len(units)+len(h.queues['infantry']) < 12 and not h.queues['infantry']:
+            h.enqueue(self.economy.specs['rifle'])
+        if len(units)>=self.attack_size or not h.buildings:
+            self.raid_started = True
+        for u in units:
+            # Guard nearby buildings, then send the raid toward hostile assets.
+            threats = [e for e in enemies if any(distance(e,b)<=5 for b in h.buildings)]
+            pool = threats or (enemies if self.raid_started else [])
+            targets = [e for e in pool if available_weapons(u,e)]
+            if not targets:
+                continue
+            if u.attack_target in targets and u.attack_target.health > 0:
+                continue
+            u.attack_target = min(targets,key=lambda e:distance(u,e))
+            u.stop()
+            u.chase_retry = 0.0
