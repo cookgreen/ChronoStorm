@@ -1,5 +1,8 @@
 import unittest
 from engine.camera import CameraController, minimap_view_polygon, screen_to_map_float
+from game.world.map import IsometricMap
+from game.world.visibility import Visibility
+from types import SimpleNamespace
 
 
 class FakeMap:
@@ -55,6 +58,26 @@ class CameraTests(unittest.TestCase):
             x, y = screen_to_map_float(m, sx, sy)
             self.assertAlmostEqual(x, cell[0], places=6)
             self.assertAlmostEqual(y, cell[1], places=6)
+
+    def test_terrain_candidate_cells_are_viewport_culled(self):
+        m = IsometricMap(100, 100, None, 300, 200)
+        m.tiles = {(x, y): None for x in range(100) for y in range(100)}
+        m.heights = (0,)
+        cells = m._visible_cells(SimpleNamespace(left=0, top=0, right=200, bottom=120))
+        self.assertIn((0, 0), cells)
+        self.assertNotIn((99, 99), cells)
+        self.assertEqual(cells, sorted(cells, key=lambda c: (sum(c), c[0])))
+
+    def test_visibility_version_stays_stable_when_sources_do_not_move(self):
+        unit = SimpleNamespace(owner='A', grid_x=5, grid_y=5, health=100, sight=2, detector=False)
+        world = SimpleNamespace(units=[unit], buildings=[], map=SimpleNamespace(
+            contains=lambda c: 0 <= c[0] < 20 and 0 <= c[1] < 20,
+            height_at=lambda x, y: 0))
+        visibility = Visibility()
+        visibility.update(world, 'A')
+        version = visibility.version
+        visibility.update(world, 'A')
+        self.assertEqual(visibility.version, version)
 
     def test_minimap_viewport_is_four_corners(self):
         m = FakeMap()
