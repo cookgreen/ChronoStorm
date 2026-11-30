@@ -27,7 +27,10 @@ class IsometricMap:
         self.terrain_blocked = {(x,y) for x in range(self.cols) for y in range(self.rows)
                                 if (x,y) not in self.tiles}
         for cell, tile in self.tiles.items():
-            info = atlas.cell(tile.index, tile.subtile)
+            try:
+                info = atlas.cell(tile.index, tile.subtile)
+            except (ValueError, FileNotFoundError) as exc:
+                raise ValueError(f'Terrain at normalized cell {cell}, tile={tile.index}, subtile={tile.subtile}: {exc}') from exc
             if info is not None: self.land_types[cell]=info.land
             if info is None or info.land in (7,8,9,15):
                 self.terrain_blocked.add(cell)
