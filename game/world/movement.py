@@ -1,6 +1,6 @@
 """Frame-rate independent movement along a grid path."""
 from collections import deque
-from math import hypot
+from math import hypot, atan2, degrees
 from game.world.pathfinding import find_path
 
 
@@ -13,6 +13,9 @@ class GridMovement:
         self.speed = speed
         self.path = deque()
         self.direction = (0, 0)
+        self.footprint = (1,1)
+        self.turn_rate = 0.0
+        self.heading = 0.0
 
     def order(self, goal, cols, rows, blocked=()):
         # If between cells, finish the current segment before turning.
@@ -32,6 +35,15 @@ class GridMovement:
                     and not can_enter(self.cell, (tx, ty))):
                 break
             dx, dy = tx - self.x, ty - self.y
+            if self.turn_rate and (self.x,self.y)==self.cell:
+                wanted=degrees(atan2(dy,dx))%360
+                delta=(wanted-self.heading+180)%360-180
+                allowance=budget/self.speed*self.turn_rate
+                if abs(delta)>allowance:
+                    self.heading=(self.heading+max(-allowance,min(allowance,delta)))%360
+                    break
+                self.heading=wanted
+                budget=max(0,budget-abs(delta)/self.turn_rate*self.speed)
             distance = hypot(dx, dy)
             if distance:
                 self.direction = (dx, dy)
