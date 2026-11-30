@@ -133,7 +133,7 @@ class ShpFormatTests(unittest.TestCase):
         self.assertEqual(sprite.frames[0].get_at((116,69)).a, 0)
 
     def test_rle_nonzero_overrun_still_rejected(self):
-        encoded = bytes((0, 5))
+        encoded = bytes((0, 4, 5))
         data = make_shp(4, 1, [frame(3, struct.pack("<H", len(encoded)+2)+encoded)])
         with self.assertRaisesRegex(ValueError, "row=0, decoded=5, width=4"):
             ShpParser(data, self.palette)
@@ -162,7 +162,7 @@ class ShpFormatTests(unittest.TestCase):
     def test_bridge_loader_enables_compatibility_only_for_low_bridges(self):
         from types import SimpleNamespace
         from game.world.stock_art import StockArt
-        row = bytes((9, 0, 4))
+        row = bytes((9, 0, 3, 7))
         raw = make_shp(4, 1, [frame(3, struct.pack("<H", len(row)+2)+row)])
         assets = SimpleNamespace(get_file=lambda name: raw)
         registry = SimpleNamespace(art=SimpleNamespace(section=lambda name: {}))
@@ -170,6 +170,49 @@ class ShpFormatTests(unittest.TestCase):
         self.assertEqual(art.sprite("LOBRDG01")[0].get_at((0,0)).r, 9)
         with self.assertRaises(ValueError):
             art.sprite("TREE04")
+
+    def test_retail_tree_scanlines_from_reported_hex(self):
+        # Exact first-row payloads from the Windows traceback. The rest
+        # of each frame is synthetic; verify visible pixels and row stride.
+        cases = (
+            ("TREE19", 47, 38, "00 0d a4 00 02 a4 00 02 a4 00 1c", {13:164,16:164,19:164}),
+            ("TREE20", 37, 55, "00 0e 90 00 02 90 00 14", {14:144,17:144}),
+            ("TREE21", 55, 57, "00 24 c0 00 13", {36:192}),
+            ("TREE22", 71, 60, "00 21 ac 00 26", {33:172}),
+            ("TREE23", 39, 61, "00 15 fa 00 12", {21:250}),
+            ("TREE24", 31, 60, "00 0a 92 a4 00 03 92 00 01 92 a4 00 0d",
+             {10:146,11:164,15:146,17:146,18:164}),
+        )
+        for name, width, height, hex_row, visible in cases:
+            with self.subTest(tree=name):
+                row = bytes.fromhex(hex_row)
+                next_row = bytes((42, 0, width-1))
+                blank = bytes((0, width))
+                payload = b"".join(struct.pack("<H", len(r)+2)+r
+                                   for r in [row, next_row]+[blank]*(height-2))
+                data = make_shp(width, height, [frame(3, payload)])
+                sprite = ShpParser(data, self.palette)
+                expected = bytes(visible.get(x, 0) for x in range(width))
+                self.assertEqual(sprite.raw_frames[0][:width], expected)
+                self.assertEqual(len(sprite.raw_frames[0]), width*height)
+                self.assertEqual(sprite.raw_frames[0][width], 42)
+                self.assertEqual(sprite.rle_tail_pixels, 1)
+                self.assertEqual(sprite.frames[0].get_at((width-1,0)).a, 0)
+
+    def test_general_terminal_zero_padding_even_and_odd_widths(self):
+        for width in (4, 5, 116, 117, 118, 124):
+            row = bytes((9, 0, width))
+            payload = struct.pack("<H", len(row)+2)+row
+            with self.subTest(width=width):
+                sprite = ShpParser(make_shp(width, 1, [frame(3, payload)]), self.palette)
+                self.assertEqual(sprite.raw_frames[0], bytes((9,))+bytes(width-1))
+                self.assertEqual(sprite.rle_tail_pixels, 1)
+
+    def test_general_padding_rejects_nonterminal_or_larger_overflow(self):
+        for row in (bytes((0, 6)), bytes((0, 5, 7))):
+            payload = struct.pack("<H", len(row)+2)+row
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                ShpParser(make_shp(4, 1, [frame(3, payload)]), self.palette)
 
     def test_rejects_truncated_frame_table(self):
         with self.assertRaises(ValueError):

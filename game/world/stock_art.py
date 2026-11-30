@@ -21,8 +21,9 @@ class StockArt:
                 raw=self.assets.get_file(filename)
                 if raw:
                     try:
-                        # Retail low bridges can contain a one-pixel scanline
-                        # tail outside the declared crop. Other art stays strict.
+                        # Transparent one-pixel terminal padding is handled
+                        # generically. Keep the earlier low-bridge literal-tail
+                        # compatibility narrowly scoped pending raw samples.
                         low_bridge = key.startswith('lobrdg') and key[6:].isdigit()
                         sprite=ShpParser(raw,self.palette,allow_rle_tail_pixel=low_bridge)
                         frames=sprite.frames

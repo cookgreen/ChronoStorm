@@ -175,7 +175,9 @@ class ShpParser:
             if len(length_bytes) != 2:
                 raise ValueError("Truncated RLE-Zero row header")
             row_length = struct.unpack("<H", length_bytes)[0]
-            max_width = frame_width + int(self.allow_rle_tail_pixel)
+            # Retail scanlines may encode a single transparent pixel past
+            # the crop's right edge, even outside low-bridge sprites.
+            max_width = frame_width + 1
             if row_length < 2 or row_length > max_width * 2 + 2:
                 raise ValueError("Invalid RLE-Zero row length")
             encoded = stream.read(row_length - 2)
@@ -197,11 +199,13 @@ class ShpParser:
                 else:
                     line.append(value)
                 if len(line) > frame_width:
-                    # Retail LOBRDG samples report exactly one extra pixel
-                    # at the final token, including even-width crops.
-                    # Restrict this workaround to explicitly opted-in art.
-                    if (self.allow_rle_tail_pixel and len(line) == frame_width + 1
-                            and pos == len(encoded)):
+                    # Retail TREE19–24 logs contain terminal zero-runs
+                    # that end at crop width + 1. Discard that transparent
+                    # pixel without affecting the next scanline or visible art.
+                    # Keep the existing low-bridge exception for a literal
+                    # tail until those original bytes can be inspected.
+                    if (len(line) == frame_width + 1 and pos == len(encoded)
+                            and (value == 0 or self.allow_rle_tail_pixel)):
                         line.pop()
                         self.rle_tail_pixels += 1
                     else:
