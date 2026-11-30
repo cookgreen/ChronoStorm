@@ -24,10 +24,13 @@ class GridMovement:
         self.path = deque(([start] if moving_between else []) + route)
         return True
 
-    def update(self, dt):
+    def update(self, dt, can_enter=None):
         budget = max(0.0, dt) * self.speed
         while self.path and budget > 0:
             tx, ty = self.path[0]
+            if ((self.x, self.y) == self.cell and can_enter is not None
+                    and not can_enter(self.cell, (tx, ty))):
+                break
             dx, dy = tx - self.x, ty - self.y
             distance = hypot(dx, dy)
             if distance:
