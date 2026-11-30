@@ -14,6 +14,8 @@ class IsometricMap:
         self.tiles = None
         self.atlas = None
         self.terrain_blocked = set()
+        self.land_types = {}
+        self.static_blocked = set()
         self.heights = (0,)
 
     def attach_terrain(self, data, atlas):
@@ -26,10 +28,21 @@ class IsometricMap:
                                 if (x,y) not in self.tiles}
         for cell, tile in self.tiles.items():
             info = atlas.cell(tile.index, tile.subtile)
+            if info is not None: self.land_types[cell]=info.land
             if info is None or info.land in (7,8,9,15):
                 self.terrain_blocked.add(cell)
-        self.terrain_blocked.update(data.normalize(*c) for c in data.terrain_objects
-                                    if c in data.tiles)
+        self.static_blocked = {data.normalize(*c) for c in data.terrain_objects if c in data.tiles}
+        self.terrain_blocked.update(self.static_blocked)
+
+    def blocked_for(self, unit):
+        speed=getattr(getattr(unit,'unit_type',None),'speed_type','track')
+        # Prototype categories; exact Westwood terrain/locomotor mapping needs stock tests.
+        if speed not in ('float','hover','amphibious'):
+            return self.terrain_blocked
+        water={c for c,land in self.land_types.items() if land==7}
+        if speed=='float':
+            return ({(x,y) for x in range(self.cols) for y in range(self.rows)}-water)|self.static_blocked
+        return (self.terrain_blocked-water)|self.static_blocked
 
     def height_at(self, x, y):
         if self.tiles is None:
