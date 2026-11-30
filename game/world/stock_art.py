@@ -1,6 +1,7 @@
 """Original map overlay and terrain-object SHP loading."""
 from parsers.overlay_types import overlay_ids, overlay_identifier
 from parsers.shp_parser import ShpParser
+from collections import Counter
 
 class StockArt:
     def __init__(self,assets,registry,palette,extension):
@@ -27,12 +28,14 @@ class StockArt:
         return self.cache[key]
     def attach(self,world,data):
         ore={};missing=[]
+        counts=Counter()
         overlay_types=overlay_ids(self.registry.rules)
         for cell,index in data.overlays.items():
             if index==255: continue
             identifier=overlay_identifier(overlay_types,index)
             if not identifier:
                 missing.append('overlay '+str(index));continue
+            counts[identifier]+=1
             try:
                 frames=self.sprite(identifier)
                 frame=data.overlay_frames.get(cell,0)
@@ -46,4 +49,5 @@ class StockArt:
             if cell not in data.tiles: continue
             try: world.static_art.append((data.normalize(*cell),self.sprite(identifier)[0],False))
             except (ValueError,FileNotFoundError,IndexError) as exc: missing.append(f'{identifier}: {exc}')
+        print('Map overlay counts: '+', '.join(f'{k}={v}' for k,v in counts.most_common()))
         return ore,sorted(set(missing))
