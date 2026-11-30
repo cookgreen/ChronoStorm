@@ -115,6 +115,9 @@ class EngineCore:
         self.game_state=BaseController(world,self.build_specs,self.building_factory,self.create_produced_unit,country,credits)
         self.game_state.stock_options=True
         self.game_state.registry=self.type_registry
+        general=self.type_registry.rules.section('General')
+        groups={k.removeprefix('prerequisite'):tuple(v.strip().casefold() for v in value.split(',') if v.strip()) for k,value in general.items() if k.startswith('prerequisite')}
+        for house in self.game_state.houses.values(): house.prerequisite_groups=groups
         self.game_state.ore=ore
         world.ore=ore
         self.game_state.transport=Transport(self.game_state)
@@ -128,6 +131,8 @@ class EngineCore:
             world.intelligence.update(world)
             world.visibility=world.intelligence.for_owner(world.player_owner)
         world.map.center_on(start,(max(1,self.screen.get_width()-168),self.screen.get_height()))
+        if self.stock_skirmish and self.game_state.player.power_output<=0:
+            raise ValueError('Starting power plant provides zero power: check actual Rules.ini Power field')
         for b in world.buildings:
             print(f'Building {b.owner} {b.build_spec.id}: Power={b.build_spec.power}, Factory={b.build_spec.factory}')
         print(f'Power: {self.game_state.player.power_output}/{self.game_state.player.power_drain}; TMP cells: {len(world.map.tiles)}')
