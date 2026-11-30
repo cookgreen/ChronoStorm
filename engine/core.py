@@ -158,7 +158,9 @@ class EngineCore:
                 try:
                     building = self.building_factory.create(placement.identifier,*cell,placement.owner)
                     if all(world.map.contains(c) for c in footprint(cell,building.build_spec.foundation)):
-                        world.add_building(building)
+                        building.health = max(0,min(building.max_health,building.max_health*placement.health//256))
+                        if building.health > 0:
+                            world.add_building(building)
                         continue
                 except (KeyError,ValueError,FileNotFoundError) as exc:
                     print(f'Map building {placement.identifier}: {exc}')
