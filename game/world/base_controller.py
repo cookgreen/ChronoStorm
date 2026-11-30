@@ -123,7 +123,8 @@ class BaseController:
             except (KeyError,FileNotFoundError,ValueError,NotImplementedError) as exc:
                 self.message='Build art failed: '+str(exc)
                 return False
-            building.start_buildup()
+            if hasattr(building,'start_buildup'):
+                building.start_buildup()
             self.world.add_building(building)
             return True
         if house.place(complete):
