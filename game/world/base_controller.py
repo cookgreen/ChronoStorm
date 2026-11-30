@@ -27,7 +27,7 @@ class BaseController:
         for house in self.houses.values():
             house.buildings.clear()
         for b in self.world.buildings:
-            if getattr(b,'build_spec',None) is not None:
+            if getattr(b,'build_spec',None) is not None and getattr(b,'health',1)>0:
                 self.house(b.owner).buildings.append(b)
 
     def enqueue(self, identifier):
