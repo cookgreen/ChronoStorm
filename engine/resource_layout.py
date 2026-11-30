@@ -4,11 +4,11 @@ from pathlib import Path
 BASE_ROOTS=('ra2.mix','language.mix','lang.mix')
 YR_ROOTS=('ra2md.mix','langmd.mix')
 NESTED=('cache.mix','conquer.mix','generic.mix','isogen.mix','isosnow.mix','isotemp.mix',
-        'isourb.mix','load.mix','local.mix','neutral.mix','netural.mix','sidec01.mix',
+        'isourb.mix','multi.mix','maps01.mix','maps02.mix','load.mix','local.mix','neutral.mix','netural.mix','sidec01.mix',
         'sidec02.mix','sidenc01.mix','sidenc02.mix','sno.mix','snow.mix','tem.mix',
         'temperat.mix','urb.mix','urban.mix')
 YR_NESTED=('cachemd.mix','conqmd.mix','genermd.mix','isogenmd.mix','isourbmd.mix',
-           'localmd.mix','loadmd.mix','sidec01md.mix','sidec02md.mix','sidec03md.mix',
+           'localmd.mix','multimd.mix','mapsmd03.mix','loadmd.mix','sidec01md.mix','sidec02md.mix','sidec03md.mix',
            'desert.mix','des.mix','lunarmd.mix','lun.mix','urbannmd.mix','ubn.mix')
 
 def archive_paths(root,edition):
@@ -18,6 +18,7 @@ def archive_paths(root,edition):
     if 'ra2.mix' not in files: raise FileNotFoundError(root/'ra2.mix')
     if edition=='yr' and 'ra2md.mix' not in files: raise FileNotFoundError(root/'ra2md.mix')
     names=list(BASE_ROOTS)
+    names+=sorted(n for n in files if n.endswith(('.mmx','.yro')) and (edition=='yr' or n.endswith('.mmx')))
     # Optional expansion archives in lexical order, YR last.
     names+=sorted(n for n in files if n.startswith(('expand','ecache')) and n.endswith('.mix') and 'md' not in n)
     if edition=='yr':
