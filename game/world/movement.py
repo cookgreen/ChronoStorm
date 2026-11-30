@@ -16,6 +16,7 @@ class GridMovement:
         self.footprint = (1,1)
         self.turn_rate = 0.0
         self.heading = 0.0
+        self.blocked = False
 
     def order(self, goal, cols, rows, blocked=()):
         # If between cells, finish the current segment before turning.
@@ -28,11 +29,13 @@ class GridMovement:
         return True
 
     def update(self, dt, can_enter=None):
+        self.blocked = False
         budget = max(0.0, dt) * self.speed
         while self.path and budget > 0:
             tx, ty = self.path[0]
             if ((self.x, self.y) == self.cell and can_enter is not None
                     and not can_enter(self.cell, (tx, ty))):
+                self.blocked = True
                 break
             dx, dy = tx - self.x, ty - self.y
             if self.turn_rate and (self.x,self.y)==self.cell:
