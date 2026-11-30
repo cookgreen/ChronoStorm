@@ -20,7 +20,7 @@ def catalog(registry, demo=False):
     if registry is None:
         return specs
     for t in registry.types.values():
-        if t.category not in ('building','infantry'):
+        if t.category not in ('building','infantry','vehicle'):
             continue
         r = registry.rules.section(t.id)
         def integer(key, default):
