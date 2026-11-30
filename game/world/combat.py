@@ -130,20 +130,21 @@ class Shot:
     damage: int
 
 
-def combat_step(units, dt, allies=(), buildings=()):
+def combat_step(units, dt, allies=(), buildings=(), can_see=None):
     """One simulation step. Damage resolves together so mutual kills work."""
     live = [u for u in units if u.health > 0]
     targets = live + [b for b in buildings if b.health > 0]
+    can_see = can_see or (lambda owner,target: True)
     pending = []
     for u in live:
         u.cooldown = max(0.0, u.cooldown-max(0,dt))
         target = u.attack_target
-        if target not in targets or (target is not None and not hostile(u,target,allies)):
+        if target not in targets or (target is not None and (not hostile(u,target,allies) or not can_see(u.owner,target))):
             u.attack_target = target = None
         if u.movement.path:
             continue
         if target is None:
-            candidates = [v for v in targets if hostile(u,v,allies) and any(
+            candidates = [v for v in targets if hostile(u,v,allies) and can_see(u.owner,v) and any(
                 in_range(w,distance(u,v)) for w in available_weapons(u,v))]
             target = min(candidates,key=lambda v:distance(u,v),default=None)
         if target is None:
