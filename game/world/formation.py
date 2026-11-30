@@ -37,12 +37,25 @@ def choose_slot(start, target, cols, rows, blocked=(), unavailable=()):
     return best
 
 
+def footprint_cells(cell, size=(1,1)):
+    return {(cell[0]+x,cell[1]+y) for x in range(size[0]) for y in range(size[1])}
+
+
+def anchor_blocked(blocked, cols, rows, size):
+    w,h=size
+    if size==(1,1): return set(blocked)
+    result={(x-dx,y-dy) for x,y in blocked for dx in range(w) for dy in range(h)}
+    result.update((x,y) for x in range(cols) for y in range(rows) if x+w>cols or y+h>rows)
+    return result
+
+
 def occupied_cells(movement):
     """Reserve both endpoints while a unit traverses a segment."""
     cells = {movement.cell}
     if (movement.x, movement.y) != movement.cell and movement.path:
         cells.add(movement.path[0])
-    return cells
+    size=getattr(movement,'footprint',(1,1))
+    return set().union(*(footprint_cells(c,size) for c in cells))
 
 
 def segment_clear(start, end, blocked):
