@@ -3,6 +3,7 @@ from game.entities.unit import Unit
 from game.entities.faction_palette import faction_palette
 from parsers.shp_parser import ShpParser
 from game.entities.voxel_sprite import sprite_from_voxel
+from parsers.voxel import Vxl
 
 
 class UnitFactory:
@@ -11,6 +12,14 @@ class UnitFactory:
         self.assets = assets
         self.palette = palette
         self.sprites = {}
+
+    @staticmethod
+    def _voxel_palette(data, owner=None):
+        """Use the VXL's embedded palette, then apply the faction remap ramp."""
+        model = Vxl(data)
+        if not any(limb.voxels for limb in model.limbs):
+            raise ValueError('VXL contains no renderable voxels')
+        return faction_palette(model.palette, owner) if owner else model.palette
 
     def create(self, identifier, x, y, owner=None):
         spec = self.registry.get(identifier)
@@ -35,7 +44,8 @@ class UnitFactory:
                 # the Rules turret flag is not set. Keep its body model intact.
                 armed_harvester=spec.id.casefold()=='harv'
                 layered=spec.turret or armed_harvester
-                self.sprites[key+'.vxl'+suffix] = sprite_from_voxel(vxl,hva,palette,
+                voxel_palette = self._voxel_palette(vxl, owner)
+                self.sprites[key+'.vxl'+suffix] = sprite_from_voxel(vxl,hva,voxel_palette,
                     turret=part('tur') if layered else None,
                     barrel=part('barl') if layered else None,turret_offset=spec.turret_offset)
             u=Unit(self.sprites[key+'.vxl'+suffix],x,y,speed=max(.1,spec.speed/2),unit_type=spec)

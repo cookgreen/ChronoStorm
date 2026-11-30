@@ -51,7 +51,9 @@ class StockArt:
                 frame=data.overlay_frames.get(cell,0)
                 if not 0<=frame<len(frames): raise ValueError(f'overlay frame {frame} out of range (SHP frames={len(frames)}, index={index}, cell={cell})')
                 c=data.normalize(*cell)
-                is_ore=self.registry.rules.get_bool(identifier,'Tiberium',False) or identifier.upper().startswith(('TIB','GEM'))
+                is_ore=(self.registry.rules.get_bool(identifier,'Tiberium',False)
+                        or self.registry.rules.get_bool(identifier,'Gem',False)
+                        or identifier.upper().startswith(('TIB','GEM')))
                 if is_ore: ore[c]=max(1,frame+1)*25
                 world.static_art.append((c,frames[frame],is_ore))
             except (ValueError,FileNotFoundError,IndexError) as exc: missing.append(f'{identifier}: {exc}')
@@ -60,4 +62,5 @@ class StockArt:
             try: world.static_art.append((data.normalize(*cell),self.sprite(identifier)[0],False))
             except (ValueError,FileNotFoundError,IndexError) as exc: missing.append(f'{identifier}: {exc}')
         print('Map overlay counts: '+', '.join(f'{k}={v}' for k,v in counts.most_common()))
+        print(f'Mineable ore recognized: {len(ore)} cells / {sum(ore.values())} units')
         return ore,sorted(set(missing))

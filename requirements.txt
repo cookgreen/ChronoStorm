@@ -1,2 +1,0 @@
-pygame>=2.5,<3
-pycryptodome==3.23.0

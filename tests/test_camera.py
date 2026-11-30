@@ -44,6 +44,14 @@ class CameraTests(unittest.TestCase):
         self.assertAlmostEqual(dy,-60/2**.5)
         self.assertEqual(camera.scroll_delta((799,300),viewport,.1,key_vector=(1,0)),(60,0))
 
+    def test_drag_delta_is_applied_in_camera_space(self):
+        camera = CameraController()
+        m = FakeMap()
+        camera.begin_drag((100, 100))
+        camera.drag((105, 107), m, (800, 600))
+        self.assertEqual((m.offset_x, m.offset_y), (305, 207))
+        camera.end_drag()
+
     def test_middle_drag_moves_map_with_pointer(self):
         camera = CameraController()
         m = FakeMap()

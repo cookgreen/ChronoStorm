@@ -58,6 +58,8 @@ class EngineCore:
         self.perf_start=perf_counter()
         self.drag_start=None
         self.drag_additive=False
+        self.right_drag_start=None
+        self.right_dragging=False
         self.camera=CameraController()
         self.radar_renderer=RadarRenderer()
         self.font=pygame.font.SysFont("arial",18)
@@ -251,9 +253,38 @@ class EngineCore:
                 if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_p):
                     self.match.toggle_pause()
                     self.drag_start = None
+                    self.right_drag_start = None
+                    self.right_dragging = False
                     self.camera.end_drag()
                     self.game_state.cancel_action()
                     continue
+            if event.type==pygame.MOUSEBUTTONDOWN and event.button==3 and viewport.collidepoint(pos):
+                # RA2-style right-button drag pans; a short click still issues/cancels.
+                self.right_drag_start=pos
+                self.right_dragging=False
+                continue
+            if event.type==pygame.MOUSEMOTION and self.right_drag_start is not None:
+                dx=pos[0]-self.right_drag_start[0]
+                dy=pos[1]-self.right_drag_start[1]
+                if not self.right_dragging and dx*dx+dy*dy>=16:
+                    self.camera.begin_drag(self.right_drag_start)
+                    self.right_dragging=True
+                    self.drag_start=None
+                if self.right_dragging:
+                    self.camera.drag(pos,self.game_world.map,viewport.size)
+                    continue
+            if event.type==pygame.MOUSEBUTTONUP and event.button==3 and self.right_drag_start is not None:
+                if self.right_dragging:
+                    self.camera.end_drag()
+                elif viewport.collidepoint(pos) and not self.debug_ui.contains_point(pos):
+                    if self.game_state.placing or self.game_state.action_mode:
+                        self.game_state.cancel_action()
+                    elif self.game_world.command_at(pos):
+                        u=next((u for u in self.game_world.units if u.selected and u.unit_type),None)
+                        if u: self.audio.play(self.type_registry.rules.get_string(u.unit_type.id,'VoiceMove'))
+                self.right_drag_start=None
+                self.right_dragging=False
+                continue
             if event.type==pygame.MOUSEBUTTONDOWN and event.button==2 and viewport.collidepoint(pos):
                 self.camera.begin_drag(pos)
                 self.drag_start=None
@@ -305,13 +336,7 @@ class EngineCore:
                 elif event.button == 1:
                     self.drag_start = pos
                     self.drag_additive = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
-                elif event.button == 3:
-                    if self.game_state.placing or self.game_state.action_mode:
-                        self.game_state.cancel_action()
-                    else:
-                        if self.game_world.command_at(pos):
-                            u=next((u for u in self.game_world.units if u.selected and u.unit_type),None)
-                            if u: self.audio.play(self.type_registry.rules.get_string(u.unit_type.id,'VoiceMove'))
+
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 if self.drag_start is not None and not blocked:
                     rect = self.selection_rect(pos)
@@ -323,6 +348,8 @@ class EngineCore:
                 self.drag_start = None
             elif event.type == pygame.WINDOWFOCUSLOST:
                 self.drag_start = None
+                self.right_drag_start = None
+                self.right_dragging = False
                 self.camera.end_drag()
 
         mouse_pos = pygame.mouse.get_pos()
@@ -399,7 +426,7 @@ class EngineCore:
         self.screen.blit(self.font.render(self.perf_text,True,(170,220,170)),(10,54))
         self.screen.blit(self.font.render(self.detail_text,True,(170,220,170)),(10,76))
         
-        camera_hint=self.font.render('Camera: edge scroll | Middle-drag | Home: base | G: rally | Right-click: cancel',True,(175,190,180))
+        camera_hint=self.font.render('Camera: edge scroll | Right-drag / Middle-drag | Home: base | G: rally | Right-click: order/cancel',True,(175,190,180))
         self.screen.blit(camera_hint,(10,self.screen.get_height()-24))
         self.sidebar_ui.draw(self.screen)
         self.debug_ui.draw(self.screen)

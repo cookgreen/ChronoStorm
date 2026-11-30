@@ -30,11 +30,12 @@
 
 **30 November 2026 — Retail playtest correction pass**
 
-- Separate infantry SHP facing from the unchanged VXL heading conversion.
-- Load Art.ini BibShape and additional idle/active/special building layers; actual retail alignment still needs visual validation.
+- Keep infantry SHP's counter-clockwise eight-facing sequence separate from the unchanged 32-heading VXL vehicle conversion.
+- Load Art.ini BibShape and additional idle/active/special building layers; now apply ActiveAnimYSort/ZAdjust in a shared world render queue so animations can pass behind or in front of other units and structures.
 - Replace building sprite placement ghosts with footprint-only indicators.
-- Add refinery free harvester spawning and improve harvest destination selection; armed harvester art remains subject to retail validation.
-- Fit production cameos inside 50-pixel sidebar slots, reserve a power meter strip, and normalize camera scroll speed.
+- Add refinery free harvester spawning and legal ore/refinery routing; VXL models now use their embedded palette before applying the faction remap ramp. Armed harvester appearance still needs retail visual validation.
+- Fit production cameos inside 50-pixel sidebar slots, reserve a power meter strip, normalize keyboard camera movement, and support RA2-style right-button camera dragging alongside middle drag and edge scroll.
+- Expand mineable-overlay recognition to Rules.ini Gem/Tiberium flags and print a recognized ore-cell total. A map reporting zero ore cells cannot be mined until its overlay mapping is corrected or an ore-bearing map is selected.
 - Add the [Retail Asset Validator](docs/retail-asset-validator.md): `python -m tools.retail_asset_validator --assets assets/mix --edition ra2 --maps-only`. Full archive scan omits `--maps-only`; unclassified entries are not a compatibility pass.
 
 
@@ -68,14 +69,14 @@ The project is an **Alpha work in progress**, not a retail-compatible release. W
 | --- | --- | --- |
 | Asset archives | MIX indexing, encrypted archives, nested resource layers, RA2/YR selection | RA2 installation tested on Windows |
 | Map browser | `multi.mix` / `multimd.mix`, PKT metadata, CSF names, search, embedded PreviewPack | 97 RA2 records confirmed; preview and YR coverage pending |
-| Terrain | IsoMapPack5, LZO/LCW, TMP tiles, height, overlay and terrain-object artwork | Original RA2 map entered; rendering fidelity and coverage incomplete |
+| Terrain | IsoMapPack5, LZO/LCW, TMP tiles, height, overlay and terrain-object artwork; globally depth-sorted building ActiveAnim | Original RA2 map entered; animation alignment and coverage incomplete |
 | Sprite rendering | SHP flags/transparency/RLE-Zero, paired shadow frames, PAL/remap, Art.ini ActiveAnim loops and power flags | Synthetic format/animation CI; original-resource visual acceptance pending |
-| Vehicles | VXL/HVA body, turret and barrel, 32-way heading from grid movement, CPU depth and approximate lighting | Direction math covered by CI; model forward-axis calibration pending |
+| Vehicles | VXL/HVA body, turret and barrel, 32-way heading, embedded VXL palette and faction remap | Direction math/palette selection covered by CI; retail model forward-axis calibration pending |
 | Movement and combat | Selection, formations, A*, footprints, turning, weapons and armor | Automated prototype tests; retail behavior pending |
-| Economy and production | Power, credits, prerequisites, production queues, finite ore and harvester delivery | Construction queue/power visible on Windows; full retail economy pending |
+| Economy and production | Power, credits, prerequisites, production queues, ore overlay recognition, harvester routing and refinery unloading | Ore-cell count is now logged per map; Windows resource-flow acceptance pending |
 | Skirmish | Configurable factions, waypoints, credits, difficulty, up to seven CPU opponents, elimination | Synthetic matches tested; retail multi-house match pending |
 | Intelligence and radar | Per-house shroud, terrain-height occlusion, cloak detection, power-gated radar | Basic shroud visible; exact retail behavior pending |
-| Interface | Original sidebar/Cameos, construction ghosts, edge-scroll/middle-drag camera, Home focus, minimap viewport | Camera and placement math covered by CI; Windows interaction acceptance pending |
+| Interface | Original sidebar/Cameos with power meter, footprint-only placement outline, edge-scroll/right- and middle-drag camera, Home focus, minimap viewport | Camera and placement math covered by CI; Windows interaction acceptance pending |
 | Audio | Optional existing WAV/OGG playback | Original BAG/IDX banks not implemented |
 | Save / load | Versioned JSON checkpoints in the asset-free skirmish | Prototype tests; retail-map saves not implemented |
 | AI adviser | Offline strategy advice; optional read-only LLM endpoint | Prototype and mock-provider tests; no autonomous LLM opponent |
@@ -134,7 +135,7 @@ You can also provide a loose `.map`, `.mpr` or `.yrm` file with `--map`.
 | `python main.py --skirmish --extended` | Asset-free gameplay regression scenario |
 | `python -m unittest discover -s tests -v` | Run automated tests |
 
-In the original-resource battle, use left-click / drag to select, right-click to move or attack, arrow keys or screen-edge scrolling to pan, middle-mouse drag to move the camera, Home to focus the base/selection, and the radar to jump the viewport. Use the sidebar to build and produce units. In stock skirmish, Escape or P pauses; the debrief supports rematch, return to map lobby and exit. In non-skirmish map mode Escape exits.
+In the original-resource battle, use left-click / drag to select, right-click to move or attack, arrow keys or screen-edge scrolling to pan, right- or middle-mouse drag to move the camera, Home to focus the base/selection, and the radar to jump the viewport. Use the sidebar to build and produce units. In stock skirmish, Escape or P pauses; the debrief supports rematch, return to map lobby and exit. In non-skirmish map mode Escape exits.
 
 ## Technical architecture
 

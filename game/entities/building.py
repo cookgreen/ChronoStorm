@@ -101,7 +101,16 @@ class Building:
         y = anchor[1] + track.offset_y
         surface.blit(image, image.get_rect(midbottom=(x, y)))
 
-    def draw(self, surface, map_system):
+    def draw_bib(self, surface, map_system):
+        if self.is_constructing or self.bib_image is None:
+            return
+        anchor = self.anchor_screen(map_system)
+        dx, dy = self.bib_offset
+        surface.blit(self.bib_image,
+                     self.bib_image.get_rect(midbottom=(anchor[0]+dx, anchor[1]+dy)))
+
+    def draw_body(self, surface, map_system):
+        """Draw the main structure only; active animations are world-sorted."""
         if self.shp is None or not self.shp.frames:
             for x in range(self.grid_x, self.grid_x + self.width_tiles):
                 for y in range(self.grid_y, self.grid_y + self.height_tiles):
@@ -110,30 +119,34 @@ class Building:
                     pygame.draw.polygon(surface, (95, 95, 105), points)
                     pygame.draw.polygon(surface, (180, 180, 195), points, 1)
             return
-
-        anchor = self.anchor_screen(map_system)
-        if self.is_constructing:
-            image = self.current_image()
-            if image is not None:
-                surface.blit(image, image.get_rect(midbottom=anchor))
-            return
-
-        if self.bib_image is not None:
-            dx,dy = self.bib_offset
-            surface.blit(self.bib_image,self.bib_image.get_rect(midbottom=(anchor[0]+dx,anchor[1]+dy)))
-
-        # Positive ZAdjust is behind the structure; negative is in front.
-        for index, track in enumerate(self.animation_layers):
-            if track.z_adjust > 0:
-                self._draw_layer(surface, track, anchor, self.animation_times[index])
-
         image = self.current_image()
         if image is not None:
-            surface.blit(image, image.get_rect(midbottom=anchor))
+            surface.blit(image, image.get_rect(midbottom=self.anchor_screen(map_system)))
 
-        for index, track in enumerate(self.animation_layers):
-            if track.z_adjust <= 0:
-                self._draw_layer(surface, track, anchor, self.animation_times[index])
+    def draw_animation(self, surface, map_system, index):
+        if self.is_constructing or not 0 <= index < len(self.animation_layers):
+            return
+        track = self.animation_layers[index]
+        self._draw_layer(surface, track, self.anchor_screen(map_system),
+                         self.animation_times[index])
+
+    def draw(self, surface, map_system):
+        """Standalone fallback; World.draw interleaves tracks with all map objects."""
+        if self.is_constructing:
+            self.draw_body(surface, map_system)
+            return
+        self.draw_bib(surface, map_system)
+        behind = sorted((i for i,t in enumerate(self.animation_layers) if t.z_adjust > 0),
+                        key=lambda i:(self.animation_layers[i].z_adjust,
+                                      self.animation_layers[i].y_sort))
+        front = sorted((i for i,t in enumerate(self.animation_layers) if t.z_adjust <= 0),
+                       key=lambda i:(self.animation_layers[i].z_adjust,
+                                     self.animation_layers[i].y_sort))
+        for index in behind:
+            self.draw_animation(surface, map_system, index)
+        self.draw_body(surface, map_system)
+        for index in front:
+            self.draw_animation(surface, map_system, index)
 
     def draw_ghost(self, surface, map_system, valid=True):
         if self.shp is None or not self.shp.frames:

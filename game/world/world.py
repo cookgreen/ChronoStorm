@@ -239,75 +239,109 @@ class World:
         t4=perf_counter()
         self.timings={'Fog':(t1-t0+t4-t3)*1000,'Move':(t2-t1)*1000,'Combat':(t3-t2)*1000}
 
+    @staticmethod
+    def animation_depth(building, track):
+        """Apply Art.ini YSort/ZAdjust offsets (256 leptons per map cell)."""
+        base = World.draw_depth(building)
+        offset = (track.y_sort - track.z_adjust) / 256.0
+        # Positive YSort explicitly moves the animation in front on an exact tie.
+        tie_break = 0.0001 if track.y_sort > 0 else -0.0001 if track.y_sort < 0 else 0.0
+        return base + offset + tie_break
+
     def draw(self, surface):
-        # 1. 画底层绿线网格
-        self.map.draw_terrain(surface,self.visibility)
+        self.map.draw_terrain(surface, self.visibility)
         for cell, color in self.map_markers:
             if self.visibility is not None and cell not in self.visibility.visible:
                 continue
             sx, sy = self.map.grid_to_screen(*cell)
             pygame.draw.circle(surface, color, (int(sx), int(sy)), 5, 2)
-        
-        if self.map.contains(self.hovered_grid) and (self.visibility is None or self.hovered_grid in self.visibility.visible):
+
+        if self.map.contains(self.hovered_grid) and (
+                self.visibility is None or self.hovered_grid in self.visibility.visible):
             hx, hy = self.hovered_grid
             sx, sy = self.map.grid_to_screen(hx, hy)
-            pts = [
-                (sx, sy - self.map.tile_height/2),
-                (sx + self.map.tile_width/2, sy),
-                (sx, sy + self.map.tile_height/2),
-                (sx - self.map.tile_width/2, sy)
-            ]
-            pygame.draw.polygon(surface, (255, 255, 255), pts, 2)
-        
-        all_entities = []
-        all_entities.extend(self.buildings)
-        all_entities.extend(self.units)
-            
-        # 根据 grid_x + grid_y 排序
-        all_entities.sort(key=self.draw_depth)
-        # Overlay/terrain sprites participate in the same depth order as actors.
-        visible_art=[(sum(c),c,frame) for c,frame,is_ore in self.static_art
-                     if (not is_ore or c in self.ore) and (self.visibility is None or c in self.visibility.visible)]
-        visible_art.sort(key=lambda e:e[0])
-        art_index=0
-        def draw_static(entry):
-            _,cell,frame=entry
-            sx,sy=self.map.grid_to_screen(*cell)
-            surface.blit(frame,frame.get_rect(midbottom=(sx,sy+15)))
+            points = [(sx, sy-self.map.tile_height/2),
+                      (sx+self.map.tile_width/2, sy),
+                      (sx, sy+self.map.tile_height/2),
+                      (sx-self.map.tile_width/2, sy)]
+            pygame.draw.polygon(surface, (255, 255, 255), points, 2)
 
-        # 3. 按排序后的顺序逐个渲染
-        for entity in all_entities:
-            depth = self.draw_depth(entity)
-            while art_index<len(visible_art) and visible_art[art_index][0]<=depth:
-                draw_static(visible_art[art_index]);art_index+=1
-            if self.visibility is not None and not self.controllable(entity) and not self.visibility.sees(entity):
+        # All visible map art shares one queue: overlays, bibs, structure bodies,
+        # Art.ini ActiveAnim tracks and mobile units.
+        queue = []
+        serial = 0
+
+        def add(depth, priority, kind, payload):
+            nonlocal serial
+            queue.append((depth, priority, serial, kind, payload))
+            serial += 1
+
+        for cell, frame, is_ore in self.static_art:
+            if is_ore and cell not in self.ore:
                 continue
-            entity.draw(surface, self.map)
-            if entity in self.buildings:
-                rect = entity.image_rect(self.map)
-                image = entity.current_image()
+            if self.visibility is not None and cell not in self.visibility.visible:
+                continue
+            add(sum(cell), 0, 'static', (cell, frame))
+
+        for building in self.buildings:
+            if self.visibility is not None and not self.controllable(building) and not self.visibility.sees(building):
+                continue
+            base = self.draw_depth(building)
+            if building.bib_image is not None and not building.is_constructing:
+                add(base - 0.5, 1, 'bib', building)
+            add(base, 2, 'building', building)
+            if not building.is_constructing:
+                for index, track in enumerate(building.animation_layers):
+                    add(self.animation_depth(building, track), 3, 'animation',
+                        (building, index))
+
+        for unit in self.units:
+            if self.visibility is not None and not self.controllable(unit) and not self.visibility.sees(unit):
+                continue
+            add(self.draw_depth(unit), 4, 'unit', unit)
+
+        for _, _, _, kind, payload in sorted(queue, key=lambda item:(item[0], item[1], item[2])):
+            if kind == 'static':
+                cell, frame = payload
+                sx, sy = self.map.grid_to_screen(*cell)
+                surface.blit(frame, frame.get_rect(midbottom=(sx, sy+15)))
+            elif kind == 'bib':
+                payload.draw_bib(surface, self.map)
+            elif kind == 'building':
+                building = payload
+                building.draw_body(surface, self.map)
+                rect = building.image_rect(self.map)
+                image = building.current_image()
                 if rect is not None and image is not None:
-                    bounds = image.get_bounding_rect(min_alpha=1).move(rect.x,rect.y)
-                    ratio = max(0,min(1,entity.health/max(1,entity.max_health)))
-                    bar = pygame.Rect(bounds.centerx-20,bounds.top-6,40,4)
-                    pygame.draw.rect(surface,(45,45,45),bar)
-                    pygame.draw.rect(surface,(75,210,75),(bar.x,bar.y,int(40*ratio),4))
-            if entity in self.units:
-                sx,sy = entity.screen_position(self.map)
-                if self.controllable(entity):
+                    bounds = image.get_bounding_rect(min_alpha=1).move(rect.x, rect.y)
+                    ratio = max(0, min(1, building.health/max(1, building.max_health)))
+                    bar = pygame.Rect(bounds.centerx-20, bounds.top-6, 40, 4)
+                    pygame.draw.rect(surface, (45,45,45), bar)
+                    pygame.draw.rect(surface, (75,210,75),
+                                     (bar.x, bar.y, int(40*ratio), 4))
+            elif kind == 'animation':
+                building, index = payload
+                building.draw_animation(surface, self.map, index)
+            else:
+                unit = payload
+                unit.draw(surface, self.map)
+                sx, sy = unit.screen_position(self.map)
+                if self.controllable(unit):
                     color = (65,180,255)
-                elif entity.owner.casefold() in ('neutral','special','') or (
-                    (entity.owner.casefold(),self.player_owner.casefold()) in self.allies
-                    or (self.player_owner.casefold(),entity.owner.casefold()) in self.allies):
+                elif unit.owner.casefold() in ('neutral','special','') or (
+                        (unit.owner.casefold(), self.player_owner.casefold()) in self.allies
+                        or (self.player_owner.casefold(), unit.owner.casefold()) in self.allies):
                     color = (180,180,180)
                 else:
                     color = (235,75,75)
-                pygame.draw.circle(surface,color,(int(sx),int(sy+9)),3)
-        for entry in visible_art[art_index:]: draw_static(entry)
-        for shot,ttl in self.shots:
-            if self.visibility is not None and not all((round(x),round(y)) in self.visibility.visible for x,y in (shot.start,shot.end)):
+                pygame.draw.circle(surface, color, (int(sx), int(sy+9)), 3)
+
+        for shot, ttl in self.shots:
+            if self.visibility is not None and not all(
+                    (round(x), round(y)) in self.visibility.visible
+                    for x, y in (shot.start, shot.end)):
                 continue
-            sx,sy = self.map.grid_to_screen(*shot.start)
-            ex,ey = self.map.grid_to_screen(*shot.end)
-            pygame.draw.line(surface,(255,220,105),(sx,sy-8),(ex,ey-8),1)
-            pygame.draw.circle(surface,(255,185,65),(int(ex),int(ey-8)),3,1)
+            sx, sy = self.map.grid_to_screen(*shot.start)
+            ex, ey = self.map.grid_to_screen(*shot.end)
+            pygame.draw.line(surface, (255,220,105), (sx,sy-8), (ex,ey-8), 1)
+            pygame.draw.circle(surface, (255,185,65), (int(ex),int(ey-8)), 3, 1)
