@@ -43,11 +43,16 @@ class World:
             for y in range(b.grid_y, b.grid_y + b.height_tiles)
         }
 
+    @staticmethod
+    def draw_depth(entity):
+        return (entity.grid_x + entity.grid_y +
+                getattr(entity, 'width_tiles', 1) + getattr(entity, 'height_tiles', 1) - 2)
+
     def controllable(self, unit):
         return unit.health > 0 and unit.owner.casefold() == self.player_owner.casefold()
 
     def enemy_at(self, pos):
-        ordered = sorted(self.units + self.buildings, key=lambda u: u.grid_x + u.grid_y, reverse=True)
+        ordered = sorted(self.units + self.buildings, key=self.draw_depth, reverse=True)
         return next((u for u in ordered if u.health > 0
                      and u.owner.casefold() != self.player_owner.casefold()
                      and (self.visibility is None or self.visibility.sees(u))
@@ -239,7 +244,7 @@ class World:
         all_entities.extend(self.units)
             
         # 根据 grid_x + grid_y 排序
-        all_entities.sort(key=lambda e: e.grid_x + e.grid_y)
+        all_entities.sort(key=self.draw_depth)
         # Overlay/terrain sprites participate in the same depth order as actors.
         visible_art=[(sum(c),c,frame) for c,frame,is_ore in self.static_art
                      if (not is_ore or c in self.ore) and (self.visibility is None or c in self.visibility.visible)]
@@ -252,16 +257,19 @@ class World:
 
         # 3. 按排序后的顺序逐个渲染
         for entity in all_entities:
-            while art_index<len(visible_art) and visible_art[art_index][0]<=entity.grid_x+entity.grid_y:
+            depth = self.draw_depth(entity)
+            while art_index<len(visible_art) and visible_art[art_index][0]<=depth:
                 draw_static(visible_art[art_index]);art_index+=1
             if self.visibility is not None and not self.controllable(entity) and not self.visibility.sees(entity):
                 continue
             entity.draw(surface, self.map)
             if entity in self.buildings:
-                sx,sy = self.map.grid_to_screen(entity.grid_x,entity.grid_y)
-                ratio = max(0,min(1,entity.health/max(1,entity.max_health)))
-                pygame.draw.rect(surface,(45,45,45),(int(sx)-20,int(sy)-22,40,4))
-                pygame.draw.rect(surface,(75,210,75),(int(sx)-20,int(sy)-22,int(40*ratio),4))
+                rect = entity.image_rect(self.map)
+                if rect is not None:
+                    ratio = max(0,min(1,entity.health/max(1,entity.max_health)))
+                    bar = pygame.Rect(rect.centerx-20,rect.top-6,40,4)
+                    pygame.draw.rect(surface,(45,45,45),bar)
+                    pygame.draw.rect(surface,(75,210,75),(bar.x,bar.y,int(40*ratio),4))
             if entity in self.units:
                 sx,sy = entity.screen_position(self.map)
                 if self.controllable(entity):
