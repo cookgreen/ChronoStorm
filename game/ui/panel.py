@@ -12,7 +12,7 @@ class Panel(Widget):
         
         if self.shp_frames and len(self.shp_frames) > 0:
             img = self.shp_frames[0]
-            scaled_img = pygame.transform.scale(img, (self.absolute_rect.width, self.absolute_rect.height))
+            scaled_img = self.scaled_image(img)
             surface.blit(scaled_img, self.absolute_rect.topleft)
         else:
             pygame.draw.rect(surface, self.bg_color, self.absolute_rect)
