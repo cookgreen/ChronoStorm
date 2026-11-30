@@ -1,4 +1,5 @@
 """Deterministic, reachable and unique squad destinations."""
+from collections import deque
 from game.world.pathfinding import find_path
 
 
@@ -8,16 +9,32 @@ def choose_slot(start, target, cols, rows, blocked=(), unavailable=()):
         return None
     blocked, unavailable = set(blocked), set(unavailable)
     tx, ty = target
-    cells = [(x, y) for x in range(cols) for y in range(rows)
-             if (x, y) not in blocked and (x, y) not in unavailable]
-    cells.sort(key=lambda c: (
-        max(abs(c[0]-tx), abs(c[1]-ty)),
-        (c[0]-tx)**2 + (c[1]-ty)**2,
-        abs(c[0]-start[0]) + abs(c[1]-start[1]), c))
-    for cell in cells:
-        if find_path(start, cell, cols, rows, blocked) is not None:
-            return cell
-    return None
+    if target not in blocked and target not in unavailable:
+        if find_path(start, target, cols, rows, blocked) is not None:
+            return target
+    if not (0 <= start[0] < cols and 0 <= start[1] < rows) or start in blocked:
+        return None
+    # One connected-component search rather than running A* for every
+    # candidate on a large sparse map.
+    seen = {start}
+    queue = deque([start])
+    best = None
+    best_key = None
+    while queue:
+        cell = queue.popleft()
+        x,y = cell
+        if cell not in unavailable:
+            key = (max(abs(x-tx),abs(y-ty)), (x-tx)**2+(y-ty)**2,
+                   abs(x-start[0])+abs(y-start[1]),cell)
+            if best_key is None or key < best_key:
+                best, best_key = cell, key
+        for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
+            nxt = x+dx,y+dy
+            if (0 <= nxt[0] < cols and 0 <= nxt[1] < rows
+                    and nxt not in seen and nxt not in blocked):
+                seen.add(nxt)
+                queue.append(nxt)
+    return best
 
 
 def occupied_cells(movement):
