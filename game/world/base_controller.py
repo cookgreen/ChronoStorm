@@ -247,6 +247,8 @@ class BaseController:
             if hasattr(building,'start_buildup'):
                 building.start_buildup()
             self.world.add_building(building)
+            if spec.refinery and self.stock_options:
+                self.spawn_refinery_harvester(house, building)
             return True
         if house.place(complete):
             if house is self.player:
@@ -254,6 +256,30 @@ class BaseController:
                 self.message = 'Building placed'
             self.sync()
             return True
+        return False
+
+    def spawn_refinery_harvester(self, house, building):
+        """Original refinery comes with a free faction harvester; use a legal exit."""
+        from game.world.stock_scenario import PROFILES
+        from game.world.stock_setup import faction_of
+        profile=PROFILES.get(faction_of(house.name))
+        if not profile: return False
+        cells=footprint((building.grid_x,building.grid_y),building.build_spec.foundation)
+        exits={(x+dx,y+dy) for x,y in cells for dx,dy in ((1,0),(-1,0),(0,1),(0,-1))}-cells
+        blocked=self.world.blocked_cells()|self.occupied()
+        for cell in sorted(exits):
+            if cell in blocked or not self.world.map.contains(cell): continue
+            try:
+                unit=self.create_unit(profile['harvester'],*cell)
+            except (KeyError,FileNotFoundError,ValueError,NotImplementedError) as exc:
+                self.message='Refinery harvester art failed: '+str(exc)
+                return False
+            used=footprint(cell,unit.movement.footprint)
+            if used&blocked or not all(self.world.map.contains(c) for c in used): continue
+            unit.owner=house.name
+            self.world.add_unit(unit)
+            return True
+        self.message='Refinery harvester exit blocked'
         return False
 
     def spawn(self, house, spec):

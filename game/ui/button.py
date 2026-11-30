@@ -38,8 +38,18 @@ class Button(Widget):
         
         if self.icon is not None:
             rect=self.absolute_rect
-            img=self.scaled_image(self.icon)
-            surface.blit(img,rect)
+            if getattr(self,'preserve_icon_aspect',False):
+                size=self.icon.get_rect().fit(rect).size
+                key=(id(self.icon),size)
+                if getattr(self,'_fit_key',None)!=key:
+                    self._fit_icon=pygame.transform.scale(self.icon,size)
+                    self._fit_key=key
+                img=self._fit_icon
+                pygame.draw.rect(surface,(8,8,8),rect)
+                surface.blit(img,img.get_rect(center=rect.center))
+            else:
+                img=self.scaled_image(self.icon)
+                surface.blit(img,rect)
             if self.disabled:
                 shade=pygame.Surface(rect.size,pygame.SRCALPHA);shade.fill((0,0,0,115));surface.blit(shade,rect)
             if self.progress:

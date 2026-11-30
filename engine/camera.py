@@ -1,5 +1,5 @@
 """RTS viewport navigation shared by keyboard, edge-scroll and middle drag."""
-from math import isfinite
+from math import isfinite, hypot
 
 
 class CameraController:
@@ -36,8 +36,12 @@ class CameraController:
         dt = max(0.0, min(float(dt), 0.1))
         if not isfinite(dt):
             dt = 0.0
-        dx = float(key_vector[0]) * self.speed * dt
-        dy = float(key_vector[1]) * self.speed * dt
+        kx,ky=map(float,key_vector)
+        length=max(1.0,hypot(kx,ky))
+        dx = kx/length * self.speed * dt
+        dy = ky/length * self.speed * dt
+        if self.dragging: return 0.0,0.0
+        if kx or ky: return dx,dy
         if (ui_hovered or selection_dragging or self.dragging or
                 not (left <= mouse[0] < right and top <= mouse[1] < bottom)):
             return dx, dy
@@ -52,6 +56,9 @@ class CameraController:
             dy += self.speed * (top + margin - y) / margin * dt
         elif y >= bottom - margin:
             dy -= self.speed * (y - (bottom - margin) + 1) / margin * dt
+        length=hypot(dx,dy)
+        cap=self.speed*dt
+        if length>cap and length: dx,dy=dx*cap/length,dy*cap/length
         return dx, dy
 
 

@@ -18,13 +18,13 @@ def voxel_heading_from_grid(dx, dy, tile_width=60, tile_height=30, forward_offse
 
 
 def shp_facing_from_grid(dx, dy, tile_width=60, tile_height=30):
-    """Return the RA2 clockwise eight-way SHP facing from a map-grid vector."""
+    """Return the independent RA2 infantry SHP order N,NW,W,SW,S,SE,E,NE."""
     screen_x = (dx - dy) * tile_width / 2.0
     screen_y = (dx + dy) * tile_height / 2.0
     if abs(screen_x) + abs(screen_y) < 1e-9:
         return None
     angle = math.degrees(math.atan2(screen_y, screen_x))
-    return (round(angle / 45.0) + 2) % 8
+    return (-round(angle / 45.0) - 2) % 8
 
 
 def approach_heading(current, target, max_steps):

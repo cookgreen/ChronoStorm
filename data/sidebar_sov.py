@@ -58,8 +58,7 @@ class UIScript:
             current_y = start_y + (i * unit_height)
             
             actual_height = unit_height
-            if i == panel_count - 1:
-                actual_height += remainder
+            # Keep the retail 50-pixel slot pitch; don't stretch the last tile.
             
             tile_panel = Panel(
                 name=f"Unit_Tile_{i}", 
@@ -73,20 +72,24 @@ class UIScript:
             main_sidebar.add_child(tile_panel)
 
         # Eight original-art production slots followed by queue controls.
-        row_height=min(48,(available_height-4*23)//4)
-        if row_height<24: row_height=max(18,available_height//8)
+        row_height=50
         for i in range(8):
-            button=Button('Production'+str(i),4+(i%2)*80,start_y+(i//2)*row_height,78,row_height-2,'')
+            button=Button('Production'+str(i),16+(i%2)*70,start_y+(i//2)*row_height+2,64,46,'')
+            button.preserve_icon_aspect=True
             button.on_click=lambda index=i:self.production_clicked(index)
             main_sidebar.add_child(button)
             self.production_buttons.append(button)
         self.control_buttons=[]
         for i,label in enumerate(('Place building','Cancel build','Cancel inf','Cancel vehicle')):
-            button=Button('Control'+str(i),4,start_y+4*row_height+i*23,160,22,label)
+            button=Button('Control'+str(i),16,start_y+4*row_height+i*23,138,22,label)
             button.on_click=lambda index=i:self.production_clicked(8+index)
             main_sidebar.add_child(button)
             self.control_buttons.append(button)
         self.cameos={}
+        from game.ui.power_meter import PowerMeter
+        meter=PowerMeter('PowerMeter',3,start_y+4,9,max(1,available_height-8))
+        main_sidebar.add_child(meter)
+        self.power_meter=meter
         from parsers.pal_parser import PalParser
         raw=self.ui_manager.assets.get_file('cameo.pal')
         self.cameo_palette=PalParser(raw).colors if raw and len(raw)>=768 else self.ui_manager.pal_colors
@@ -130,6 +133,9 @@ class UIScript:
         """引擎每帧或逻辑更新时调用，用于刷新动态数据"""
         if not game_state: return
         self.game_state = game_state
+        if hasattr(self,'power_meter'):
+            self.power_meter.output=game_state.player.power_output
+            self.power_meter.drain=game_state.player.power_drain
         from game.world.stock_setup import faction_of
         if self.lbl_credit:
             self.lbl_credit.text_color = ((130, 200, 255) if faction_of(game_state.player.name) == 'Allied'

@@ -128,10 +128,13 @@ class BuildingFactory:
             return self.animations[cache_key]
 
         tracks = []
-        for tag in ('activeanim', 'activeanimtwo', 'activeanimthree', 'activeanimfour'):
+        seen = set()
+        for tag in ('idleanim', 'activeanim', 'activeanimtwo', 'activeanimthree', 'activeanimfour',
+                    'specialanim', 'specialanimtwo', 'superanim', 'superanimtwo', 'productionanim'):
             anim = art.get(tag)
-            if not anim:
+            if not anim or anim.casefold() in seen:
                 continue
+            seen.add(anim.casefold())
             anim_art = self.registry.art.section(anim)
             image = (anim_art.get('image') or anim).strip()
             sprite = self._load_sprite(image, palette, owner)
@@ -157,7 +160,7 @@ class BuildingFactory:
                 offset_y=self._integer(art, tag + 'y', 0),
                 z_adjust=self._integer(art, tag + 'zadjust', 0),
                 y_sort=self._integer(art, tag + 'ysort', 0),
-                powered=self._boolean(art, tag + 'powered', True),
+                powered=self._boolean(art, tag + 'powered', tag != 'idleanim'),
                 powered_light=self._boolean(art, tag + 'poweredlight', False),
                 layer=anim_art.get('layer', 'ground').casefold(),
             ))
@@ -191,6 +194,14 @@ class BuildingFactory:
             buildup_duration=buildup_duration,
             animation_layers=tracks,
         )
+        bib_name = art.get('bibshape', '').strip()
+        if bib_name:
+            bib = self._load_sprite(bib_name, palette, owner)
+            if bib and bib.frames:
+                building.bib_image = bib.frames[0]
+            else:
+                print(f'Missing building bib: {identifier}: {bib_name}')
+        building.bib_offset = (self._integer(art, 'bibx', 0), self._integer(art, 'biby', 0))
         building.build_spec = spec
         building.owner = owner
         if type_info:

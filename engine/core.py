@@ -60,8 +60,6 @@ class EngineCore:
         self.drag_additive=False
         self.camera=CameraController()
         self.radar_renderer=RadarRenderer()
-        self.preview_building=None
-        self.preview_building_id=None
         self.font=pygame.font.SysFont("arial",18)
         self.assets=AssetManager()
         self.edition=edition
@@ -198,7 +196,7 @@ class EngineCore:
         unit=self.unit_factory.create(identifier,x,y)
         unit.kind='HARVESTER' if identifier.casefold() in ('harv','cmin') else identifier.upper()
         unit.cargo=0
-        if unit.kind!='HARVESTER':
+        if unit.kind!='HARVESTER' or identifier.casefold()=='harv':
             for name in (unit.unit_type.primary,unit.unit_type.secondary):
                 weapon=self.weapon_registry.get(name)
                 if weapon and weapon not in unit.weapons: unit.weapons.append(weapon)
@@ -380,15 +378,10 @@ class EngineCore:
                 sx, sy = self.game_world.map.grid_to_screen(*cell)
                 pygame.draw.circle(self.screen, (80,230,110), (int(sx),int(sy)), 7, 2)
         spec = self.game_state.player.ready_building()
-        if self.game_state.placing and spec is not None:
+        if self.game_state.placing and spec is not None and self.viewport_rect().collidepoint(mouse_pos):
             cell = self.game_world.map.screen_to_grid(*mouse_pos)
             if self.game_world.map.contains(cell):
                 valid=self.game_state.valid_placement(cell)
-                if self.preview_building_id!=spec.id.casefold():
-                    self.preview_building=self.building_factory.create(spec.id,*cell,self.game_world.player_owner)
-                    self.preview_building_id=spec.id.casefold()
-                self.preview_building.grid_x,self.preview_building.grid_y=cell
-                self.preview_building.draw_ghost(self.screen,self.game_world.map,valid)
                 color=(70,230,100) if valid else (240,65,65)
                 for x,y in footprint(cell,spec.foundation):
                     sx,sy=self.game_world.map.grid_to_screen(x,y)

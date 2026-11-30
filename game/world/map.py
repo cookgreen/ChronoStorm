@@ -130,9 +130,9 @@ class IsometricMap:
         left, top, right, bottom = self._bounds
 
         def clamp(offset, delta, low, high, extent):
-            if high-low <= extent:
-                return (extent-low-high)/2
-            return max(extent-high, min(-low, offset+delta))
+            # Center the viewport on any playable map edge, even on narrow maps.
+            # This intentionally allows shroud/void at the viewport margins.
+            return max(extent/2-high, min(extent/2-low, offset+delta))
 
         self.offset_x = clamp(self.offset_x,dx,left,right,viewport[0])
         self.offset_y = clamp(self.offset_y,dy,top,bottom,viewport[1])

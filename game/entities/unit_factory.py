@@ -31,9 +31,13 @@ class UnitFactory:
                     motion = self.assets.get_file(key+suffix+'.hva')
                     if not motion: raise FileNotFoundError(key+suffix+'.hva')
                     return geometry,motion
+                # HARV may have a separate authored weapon part even when
+                # the Rules turret flag is not set. Keep its body model intact.
+                armed_harvester=spec.id.casefold()=='harv'
+                layered=spec.turret or armed_harvester
                 self.sprites[key+'.vxl'+suffix] = sprite_from_voxel(vxl,hva,palette,
-                    turret=part('tur') if spec.turret else None,
-                    barrel=part('barl') if spec.turret else None,turret_offset=spec.turret_offset)
+                    turret=part('tur') if layered else None,
+                    barrel=part('barl') if layered else None,turret_offset=spec.turret_offset)
             u=Unit(self.sprites[key+'.vxl'+suffix],x,y,speed=max(.1,spec.speed/2),unit_type=spec)
             u.owner_art=lambda name:self.create(identifier,x,y,name).shp
             return u

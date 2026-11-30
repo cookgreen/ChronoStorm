@@ -15,13 +15,13 @@ class VehicleOrientationTests(unittest.TestCase):
         self.assertEqual(voxel_heading_from_grid(-1, 1), 16)
         self.assertEqual(voxel_heading_from_grid(-1, -1), 24)
 
-    def test_shp_facing_uses_clockwise_ra2_order(self):
-        self.assertEqual(shp_facing_from_grid(1, 0), 3)   # screen south-east
-        self.assertEqual(shp_facing_from_grid(0, 1), 5)   # screen south-west
-        self.assertEqual(shp_facing_from_grid(-1, 0), 7)  # screen north-west
-        self.assertEqual(shp_facing_from_grid(0, -1), 1)  # screen north-east
+    def test_shp_facing_uses_counterclockwise_ra2_order(self):
+        self.assertEqual(shp_facing_from_grid(1, 0), 5)   # screen south-east
+        self.assertEqual(shp_facing_from_grid(0, 1), 3)   # screen south-west
+        self.assertEqual(shp_facing_from_grid(-1, 0), 1)  # screen north-west
+        self.assertEqual(shp_facing_from_grid(0, -1), 7)  # screen north-east
         self.assertEqual(shp_facing_from_grid(1, 1), 4)   # screen south
-        self.assertEqual(shp_facing_from_grid(1, -1), 2)  # screen east
+        self.assertEqual(shp_facing_from_grid(1, -1), 6)  # screen east
 
     def test_turning_uses_shortest_wraparound(self):
         self.assertEqual(approach_heading(31, 1, 1), 0)

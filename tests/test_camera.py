@@ -39,7 +39,10 @@ class CameraTests(unittest.TestCase):
         self.assertLess(camera.scroll_delta((799, 300), viewport, .1)[0], 0)
         self.assertEqual(camera.scroll_delta((400, 300), viewport, .1), (0, 0))
         self.assertEqual(camera.scroll_delta((0, 300), viewport, .1, ui_hovered=True), (0, 0))
-        self.assertEqual(camera.scroll_delta((400, 300), viewport, .1, key_vector=(1, -1)), (60, -60))
+        dx,dy=camera.scroll_delta((400, 300), viewport, .1, key_vector=(1, -1))
+        self.assertAlmostEqual(dx,60/2**.5)
+        self.assertAlmostEqual(dy,-60/2**.5)
+        self.assertEqual(camera.scroll_delta((799,300),viewport,.1,key_vector=(1,0)),(60,0))
 
     def test_middle_drag_moves_map_with_pointer(self):
         camera = CameraController()

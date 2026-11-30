@@ -10,19 +10,34 @@
 
 **ChronoStorm is an independent, open-source reimplementation of the engine behind _Command & Conquer: Red Alert 2_ and _Yuri's Revenge_.** Written from scratch in Python and Pygame, it aims to preserve the classic isometric RTS experience while providing an extensible, data-driven foundation for modding and AI experimentation.
 
-**Current milestone: Stage 11.1 — Original-resource skirmish lifecycle (Alpha development).** The engine has progressed from archive parsing and a synthetic test arena to loading an original Red Alert 2 multiplayer map, with a new pass on SHP decoding, building animation, placement geometry, vehicle facing and camera controls.
+**Current milestone: Stage 11.1 — Original-resource skirmish lifecycle and retail acceptance fixes (Alpha development).** The engine has progressed from archive parsing and a synthetic test arena to loading an original Red Alert 2 multiplayer map, with a new pass on SHP decoding, building animation, placement geometry, vehicle facing and camera controls.
 
 [Quick start](#quick-start) · [Development status](#development-status) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 ## In-engine screenshots
 
 <!-- SCREENSHOT_GALLERY_START -->
+<img width="1270" height="692" alt="ChronoStorm original Red Alert 2 map, Soviet base, radar and production sidebar, 30 November 2026" src="https://media.moddb.com/images/members/4/3399/3398047/2026-11-30_19-30-05-10.png" />
+
+*Windows retail playtest: 37 units, 150/135 power and approximately 50.8 FPS in this captured scene. Screenshot precedes the following fixes.*
+
 <img width="1366" height="768" alt="Earlier ChronoStorm development screenshot" src="https://github.com/user-attachments/assets/e0e337f9-1721-4082-adfb-4673a4145b4e" />
 
 *Earlier development screenshot. The latest Windows acceptance run additionally reached a real retail map, rendered TMP terrain and SHP buildings, and displayed 150 units of power and an active construction queue.*
 <!-- SCREENSHOT_GALLERY_END -->
 
 ## Latest development milestones
+
+**30 November 2026 — Retail playtest correction pass**
+
+- Separate infantry SHP facing from the unchanged VXL heading conversion.
+- Load Art.ini BibShape and additional idle/active/special building layers; actual retail alignment still needs visual validation.
+- Replace building sprite placement ghosts with footprint-only indicators.
+- Add refinery free harvester spawning and improve harvest destination selection; armed harvester art remains subject to retail validation.
+- Fit production cameos inside 50-pixel sidebar slots, reserve a power meter strip, and normalize camera scroll speed.
+- Add the [Retail Asset Validator](docs/retail-asset-validator.md): `python -m tools.retail_asset_validator --assets assets/mix --edition ra2 --maps-only`. Full archive scan omits `--maps-only`; unclassified entries are not a compatibility pass.
+
+
 
 **30 November 2026 — Windows original-resource acceptance**
 

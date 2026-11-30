@@ -18,6 +18,8 @@ class Building:
         self.pixel_offset_x = 0
         self.pixel_offset_y = 0
         self.animation_layers = list(animation_layers)
+        self.bib_image = None
+        self.bib_offset = (0,0)
         self.animation_time = 0.0
         self.buildup_frames = tuple(buildup_frames)
         self.buildup_duration = max(0.0, float(buildup_duration))
@@ -115,6 +117,10 @@ class Building:
             if image is not None:
                 surface.blit(image, image.get_rect(midbottom=anchor))
             return
+
+        if self.bib_image is not None:
+            dx,dy = self.bib_offset
+            surface.blit(self.bib_image,self.bib_image.get_rect(midbottom=(anchor[0]+dx,anchor[1]+dy)))
 
         # Positive ZAdjust is behind the structure; negative is in front.
         for index, track in enumerate(self.animation_layers):
