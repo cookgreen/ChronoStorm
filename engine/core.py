@@ -5,6 +5,7 @@ import ra2mix
 from config.config_loader import game_config
 from game.world.world import World
 from game.entities.unit import Unit
+from game.entities.animation import Sequence
 from game.entities.building import Building
 from game.world.map import IsometricMap
 from game.ui.ui_manager import UIManager
@@ -29,6 +30,8 @@ class EngineCore:
         self.clock = pygame.time.Clock()
         self.fps = win_cfg["fps"]
         self.running = True
+        self.drag_start = None
+        self.drag_additive = False
         
         self.font = pygame.font.SysFont("arial", 18)
         
@@ -83,13 +86,17 @@ class EngineCore:
             offset_y=150
         )
     
-        self.conscript = Unit(self.conscript_shp, grid_x=5, grid_y=5)
+        self.conscript = Unit(self.conscript_shp, grid_x=5, grid_y=5,
+                              walk_sequence=Sequence(8, 6, 6, 10))
         self.reactor = Building(self.tesla_rector_shp, grid_x=7, grid_y=7, width_tiles=2, height_tiles=2)
         self.construction_yard = Building(self.construction_yard_shp, grid_x=6, grid_y=12, width_tiles=3, height_tiles=3)
         self.allied_construction_yard = Building(self.allied_construction_yard_shp, grid_x=9, grid_y=3, width_tiles=3, height_tiles=3)
         self.allied_refinary = Building(self.allied_refinary_shp, grid_x=12, grid_y=12, width_tiles=3, height_tiles=3)
         
         self.game_world.add_unit(self.conscript)
+        for x, y in [(4, 5), (5, 4), (4, 4), (6, 5), (5, 6)]:
+            self.game_world.add_unit(Unit(self.conscript_shp, x, y,
+                                          walk_sequence=Sequence(8, 6, 6, 10)))
         self.game_world.add_building(self.reactor)
         self.game_world.add_building(self.construction_yard)
         self.game_world.add_building(self.allied_construction_yard)
@@ -123,14 +130,30 @@ class EngineCore:
                 self.running = False
             elif event.type == pygame.MOUSEBUTTONDOWN and not blocked:
                 if event.button == 1:
-                    self.game_world.select_at(pos)
+                    self.drag_start = pos
+                    self.drag_additive = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
                 elif event.button == 3:
                     self.game_world.move_selected(pos)
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                if self.drag_start is not None and not blocked:
+                    rect = self.selection_rect(pos)
+                    if max(rect.width, rect.height) >= 5:
+                        self.game_world.select_rect(rect, self.drag_additive)
+                    else:
+                        self.game_world.select_at(pos, self.drag_additive)
+                self.drag_start = None
+            elif event.type == pygame.WINDOWFOCUSLOST:
+                self.drag_start = None
 
         mouse_pos = pygame.mouse.get_pos()
         hovered = (self.sidebar_ui.contains_point(mouse_pos)
                    or self.debug_ui.contains_point(mouse_pos))
         return mouse_pos, hovered
+
+    def selection_rect(self, pos):
+        x, y = self.drag_start
+        return pygame.Rect(min(x, pos[0]), min(y, pos[1]),
+                           max(1, abs(x-pos[0])), max(1, abs(y-pos[1])))
 
     def update(self, dt, mouse_pos, is_ui_hovered):
         self.game_world.update(mouse_pos, is_ui_hovered, dt)
@@ -143,9 +166,11 @@ class EngineCore:
 
         # 渲染底层地图
         self.game_world.draw(self.screen)
+        if self.drag_start is not None:
+            pygame.draw.rect(self.screen, (80, 255, 80), self.selection_rect(mouse_pos), 1)
 
         # 渲染调试信息
-        info_text = f"Mouse: {mouse_pos} | Grid: {self.game_world.hovered_grid}"
+        info_text = f"Grid: {self.game_world.hovered_grid} | Selected: {sum(u.selected for u in self.game_world.units)}"
         text_surf = self.font.render(info_text, True, (255, 255, 255))
         self.screen.blit(text_surf, (10, 10))
         
