@@ -7,6 +7,8 @@ def main():
     mode.add_argument('--map', dest='map_path', help='Load a loose MAP/MPR/YRM file')
     mode.add_argument('--skirmish', action='store_true', help='Play the asset-free skirmish prototype')
     mode.add_argument('--menu', action='store_true', help='Open graphical skirmish setup')
+    mode.add_argument('--list-maps',action='store_true',help='List maps from original multiplayer MIX archives')
+    mode.add_argument('--map-menu',action='store_true',help='Choose an original multiplayer map graphically')
     parser.add_argument('--stock-skirmish',action='store_true',help='Start original-art factions at two map waypoints')
     parser.add_argument('--extended',action='store_true',help='Enable vehicles, transport and fog in skirmish')
     parser.add_argument('--music',help='Optional actual WAV/OGG filename from game assets')
@@ -17,6 +19,21 @@ def main():
     parser.add_argument('--ore',type=int,default=400,help='Ore per deposit in skirmish')
     parser.add_argument('--save-path',default='saves/skirmish.json')
     args = parser.parse_args()
+    if args.list_maps or args.map_menu or (args.menu and args.stock_skirmish):
+        from engine.map_catalog import load_catalog
+        entries,warnings=load_catalog(args.assets,args.edition)
+        for warning in warnings: print('Warning:',warning)
+        if args.list_maps:
+            for i,m in enumerate(entries,1):
+                print(f'{i:3}  {m.name} | {m.min_players}-{m.max_players}P | {m.width}x{m.height} | {m.theater} | {m.filename or m.reference} | {m.archive} | {m.reference}')
+            print(f'{len(entries)} maps found')
+            return
+        if not entries: parser.exit(1,'No playable map headers found in multiplayer MIX archives.\\n')
+        from game.map_menu import choose_map
+        args.map_path=choose_map(entries,args.edition,warnings)
+        if args.map_path is None: return
+        args.stock_skirmish=True
+        args.menu=False
     if args.menu:
         from game.menu import run_menu
         run_menu(args.save_path)
