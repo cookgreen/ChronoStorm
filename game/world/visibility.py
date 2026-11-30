@@ -1,5 +1,6 @@
 """Independent house intelligence with terrain-height occlusion and detectors."""
 from math import floor
+from collections import OrderedDict
 
 
 def line_cells(a,b):
@@ -32,23 +33,34 @@ class Visibility:
         self.detected=set()
         self.owner=''
         self._signature=None
+        self._map=None
+        self._source_cache=OrderedDict()
 
     def update(self,world,owner,radius=5):
         self.owner=owner.casefold()
         sources=tuple(sorted((floor(e.grid_x+.5),floor(e.grid_y+.5),
             max(1,min(20,getattr(e,'sight',radius))),bool(getattr(e,'detector',False)))
             for e in world.units+world.buildings if e.health>0 and e.owner.casefold()==self.owner))
+        if self._map is not world.map:
+            self._map=world.map
+            self._source_cache.clear()
+            self._signature=None
         signature=(self.owner,sources)
         if signature==self._signature: return
         self._signature=signature
         cells=set();detected=set()
         for x,y,r,detector in sources:
-            for dx in range(-r,r+1):
-                for dy in range(-r,r+1):
-                    c=x+dx,y+dy
-                    if dx*dx+dy*dy<=r*r and world.map.contains(c) and line_visible(world.map,(x,y),c):
-                        cells.add(c)
-                        if detector: detected.add(c)
+            key=(x,y,r)
+            if key not in self._source_cache:
+                self._source_cache[key]=frozenset(
+                    (x+dx,y+dy) for dx in range(-r,r+1) for dy in range(-r,r+1)
+                    if dx*dx+dy*dy<=r*r and world.map.contains((x+dx,y+dy))
+                    and line_visible(world.map,(x,y),(x+dx,y+dy)))
+                if len(self._source_cache)>256: self._source_cache.popitem(last=False)
+            region=self._source_cache[key]
+            self._source_cache.move_to_end(key)
+            cells.update(region)
+            if detector: detected.update(region)
         self.visible=cells
         self.detected=detected
         self.explored.update(cells)
