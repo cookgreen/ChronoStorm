@@ -7,6 +7,7 @@ class AssetManager:
         self.mounted_mixes = [] 
         self.file_index = {}
         self.cache = {}
+        self._reported_missing=set()
 
     def mount_mix(self, mix_parser, mix_name="Unknown"):
         """
@@ -19,6 +20,7 @@ class AssetManager:
         for file_id in mix_parser.files.keys():
             self.file_index[file_id] = mix_parser
             self.cache.pop(file_id, None)
+            self._reported_missing.discard(file_id)
             count += 1
             
         print(f"成功挂载 {mix_name}, 新增 {count} 个文件索引. 全局资源池: {len(self.file_index)}")
@@ -49,7 +51,9 @@ class AssetManager:
                 self.cache[file_id] = data
                 return data
                 
-        print(f"资源丢失: 在所有已挂载的 MIX 中找不到 {filename}")
+        if file_id not in self._reported_missing:
+            self._reported_missing.add(file_id)
+            print(f"资源查找未命中: {filename} (可能继续尝试其他文件名)")
         return None
 
     def read_map_reference(self, reference):
@@ -69,3 +73,4 @@ class AssetManager:
         self.named_mixes.clear()
         self.file_index.clear()
         self.cache.clear()
+        self._reported_missing.clear()
