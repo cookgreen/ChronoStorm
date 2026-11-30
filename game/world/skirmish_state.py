@@ -104,7 +104,10 @@ def restore(data, create_match, create_ai):
         raise ValueError('Too many entities')
     occupied = set()
     for row in data['buildings']:
-        b = economy.factory.create(row['type'],*cell(row['cell']),owner(row['owner']))
+        spec = economy.specs[row['type'].casefold()]
+        if spec.category != 'building':
+            raise ValueError('Not a building type')
+        b = economy.factory.create(spec.id,*cell(row['cell']),owner(row['owner']))
         cells = footprint((b.grid_x,b.grid_y),b.build_spec.foundation)
         if cells & occupied or not all(world.map.contains(c) for c in cells):
             raise ValueError('Invalid building footprint')
