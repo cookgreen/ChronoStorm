@@ -6,6 +6,8 @@ from config.config_loader import game_config
 from game.world.world import World
 from game.entities.unit import Unit
 from game.entities.animation import Sequence
+from game.entities.type_registry import TypeRegistry
+from game.entities.unit_factory import UnitFactory
 from game.entities.building import Building
 from game.world.map import IsometricMap
 from game.ui.ui_manager import UIManager
@@ -71,6 +73,14 @@ class EngineCore:
         self.sidebar_pal = PalParser(sidebar_pal_bytes)
         self.unit_pal = PalParser(unittem_pal_bytes)
         self.conscript_shp = ShpParser(cons_shp_bytes, self.unit_pal.colors)
+        self.type_registry = None
+        self.unit_factory = None
+        try:
+            self.type_registry = TypeRegistry.load(self.assets)
+            self.unit_factory = UnitFactory(self.type_registry, self.assets, self.unit_pal.colors)
+            print(f'Loaded {len(self.type_registry.types)} entity types')
+        except FileNotFoundError as exc:
+            print(f'INI missing ({exc}); using legacy conscript demo')
 
         self.isotem_pal = PalParser(isotem_pal_bytes)
         self.tesla_rector_shp = ShpParser(ngpowr_shp_bytes, self.isotem_pal.colors)
@@ -86,17 +96,16 @@ class EngineCore:
             offset_y=150
         )
     
-        self.conscript = Unit(self.conscript_shp, grid_x=5, grid_y=5,
-                              walk_sequence=Sequence(8, 6, 6, 10))
+        self.conscript = self.create_demo_infantry('E2', 5, 5)
         self.reactor = Building(self.tesla_rector_shp, grid_x=7, grid_y=7, width_tiles=2, height_tiles=2)
         self.construction_yard = Building(self.construction_yard_shp, grid_x=6, grid_y=12, width_tiles=3, height_tiles=3)
         self.allied_construction_yard = Building(self.allied_construction_yard_shp, grid_x=9, grid_y=3, width_tiles=3, height_tiles=3)
         self.allied_refinary = Building(self.allied_refinary_shp, grid_x=12, grid_y=12, width_tiles=3, height_tiles=3)
         
         self.game_world.add_unit(self.conscript)
-        for x, y in [(4, 5), (5, 4), (4, 4), (6, 5), (5, 6)]:
-            self.game_world.add_unit(Unit(self.conscript_shp, x, y,
-                                          walk_sequence=Sequence(8, 6, 6, 10)))
+        for identifier, x, y in [('E2', 4, 5), ('E2', 5, 4), ('E1', 4, 4),
+                                 ('E1', 6, 5), ('E1', 5, 6)]:
+            self.game_world.add_unit(self.create_demo_infantry(identifier, x, y))
         self.game_world.add_building(self.reactor)
         self.game_world.add_building(self.construction_yard)
         self.game_world.add_building(self.allied_construction_yard)
@@ -109,6 +118,15 @@ class EngineCore:
         self.debug_ui.load_from_xml("data/debug_panel.xml")
 
     
+    def create_demo_infantry(self, identifier, x, y):
+        if self.unit_factory is not None:
+            for candidate in dict.fromkeys((identifier, 'E2')):
+                try:
+                    return self.unit_factory.create(candidate, x, y)
+                except (KeyError, FileNotFoundError, NotImplementedError, ValueError) as exc:
+                    print(f'Cannot create {candidate}: {exc}')
+        return Unit(self.conscript_shp, x, y, walk_sequence=Sequence(8, 6, 6, 10))
+
     def get_file_bytes(self, mix_data, filename):
         for k, v in mix_data.items():
             if k.lower() == filename.lower():
