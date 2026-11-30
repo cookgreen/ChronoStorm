@@ -35,6 +35,7 @@ class Visibility:
         self._signature=None
         self._map=None
         self._source_cache=OrderedDict()
+        self.version=0
 
     def update(self,world,owner,radius=5):
         self.owner=owner.casefold()
@@ -45,9 +46,16 @@ class Visibility:
             self._map=world.map
             self._source_cache.clear()
             self._signature=None
+            self.visible=set()
+            self.explored=set()
+            self.detected=set()
+            self.version+=1
         signature=(self.owner,sources)
         if signature==self._signature: return
         self._signature=signature
+        old_visible=self.visible
+        old_detected=self.detected
+        old_explored_count=len(self.explored)
         cells=set();detected=set()
         for x,y,r,detector in sources:
             key=(x,y,r)
@@ -64,6 +72,8 @@ class Visibility:
         self.visible=cells
         self.detected=detected
         self.explored.update(cells)
+        if cells!=old_visible or detected!=old_detected or len(self.explored)!=old_explored_count:
+            self.version+=1
 
     def sees(self,e):
         if e.owner.casefold()==self.owner: return True
