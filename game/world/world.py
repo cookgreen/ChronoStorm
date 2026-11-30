@@ -189,23 +189,14 @@ class World:
 
     def draw(self, surface):
         # 1. 画底层绿线网格
-        self.map.draw_terrain(surface)
-        if self.visibility is not None:
-            for x in range(self.map.cols):
-                for y in range(self.map.rows):
-                    cell=(x,y)
-                    if cell in self.visibility.visible or not self.map.contains(cell):
-                        continue
-                    sx,sy=self.map.grid_to_screen(x,y)
-                    color=(22,30,27) if cell in self.visibility.explored else (5,10,8)
-                    pygame.draw.polygon(surface,color,[(sx,sy-15),(sx+30,sy),(sx,sy+15),(sx-30,sy)])
+        self.map.draw_terrain(surface,self.visibility)
         for cell, color in self.map_markers:
             if self.visibility is not None and cell not in self.visibility.visible:
                 continue
             sx, sy = self.map.grid_to_screen(*cell)
             pygame.draw.circle(surface, color, (int(sx), int(sy)), 5, 2)
         
-        if self.map.contains(self.hovered_grid):
+        if self.map.contains(self.hovered_grid) and (self.visibility is None or self.hovered_grid in self.visibility.visible):
             hx, hy = self.hovered_grid
             sx, sy = self.map.grid_to_screen(hx, hy)
             pts = [
