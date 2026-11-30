@@ -29,8 +29,13 @@ class BaseController:
         for house in self.houses.values():
             house.buildings.clear()
         for b in self.world.buildings:
-            if getattr(b,'build_spec',None) is not None and getattr(b,'health',1)>0:
+            if (getattr(b,'build_spec',None) is not None and getattr(b,'health',1)>0
+                    and not getattr(b,'is_constructing',False)):
                 self.house(b.owner).buildings.append(b)
+        for house in self.houses.values():
+            powered = house.powered
+            for building in house.buildings:
+                building.house_powered = powered
 
     def enqueue(self, identifier):
         spec = self.specs.get(identifier.casefold())
@@ -118,6 +123,7 @@ class BaseController:
             except (KeyError,FileNotFoundError,ValueError,NotImplementedError) as exc:
                 self.message='Build art failed: '+str(exc)
                 return False
+            building.start_buildup()
             self.world.add_building(building)
             return True
         if house.place(complete):
