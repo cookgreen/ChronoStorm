@@ -103,10 +103,11 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
     panel = pygame.Rect(1100,0,180,800)
     options = [('Power', 'POWER'),('Barracks','BARRACKS'),('Refinery','REFINERY'),
                ('Infantry','RIFLE'),('Place','place'),('Cancel building','cancel_build'),
-               ('Cancel infantry','cancel_unit'),('Vehicle factory','FACTORY'),('Tank','TANK'),('Harvester','HARVESTER'),('Cancel vehicle','cancel_vehicle')]
-    buttons = [(pygame.Rect(1108,166+i*33,164,30),label,action)
+               ('Cancel infantry','cancel_unit'),('Vehicle factory','FACTORY'),('Tank','TANK'),('Harvester','HARVESTER'),('Cancel vehicle','cancel_vehicle'),('Radar','RADAR')]
+    buttons = [(pygame.Rect(1108,166+i*29,164,26),label,action)
                for i,(label,action) in enumerate(options)]
 
+    radar=pygame.Rect(1110,620,144,144)
     def label(text,pos,color=(225,225,225),style=font):
         screen.blit(style.render(str(text),True,color),pos)
 
@@ -144,7 +145,11 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
                 drag=None
                 accumulator=0.0
             elif result=='playing' and event.type==pygame.MOUSEBUTTONDOWN:
-                if panel.collidepoint(event.pos):
+                if settings.extended and event.button==1 and radar.collidepoint(event.pos) and economy.has_radar:
+                    x=(event.pos[0]-radar.x)*world.map.cols//radar.width
+                    y=(event.pos[1]-radar.y)*world.map.rows//radar.height
+                    world.map.center_on((x,y),(panel.x,screen.get_height()))
+                elif panel.collidepoint(event.pos):
                     if event.button==1:
                         for rect,_,action in buttons:
                             if not rect.collidepoint(event.pos):
@@ -232,8 +237,7 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
         for i,category in enumerate(('building','infantry','vehicle')):
             q=h.queues[category]
             label(f'{category}: {int(q[0].progress*100)}%' if q else category+': idle',(1110,535+i*23))
-        if settings.extended:
-            radar=pygame.Rect(1110,620,144,144)
+        if settings.extended and economy.has_radar:
             pygame.draw.rect(screen,(13,19,17),radar)
             for x,y in world.visibility.explored:
                 pygame.draw.rect(screen,(54,78,55) if (x,y) in world.visibility.visible else (30,40,33),
@@ -243,6 +247,9 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
                     x,y=round(entity.grid_x),round(entity.grid_y)
                     pygame.draw.rect(screen,(65,180,255) if entity.owner=='Player' else (235,75,75),
                                      (radar.x+8*x+2,radar.y+8*y+2,4,4))
+        elif settings.extended:
+            pygame.draw.rect(screen,(13,19,17),radar)
+            label('Radar offline',(1118,680))
         label(economy.message,(12,760))
         label('Left drag: select | Right click: move/attack | F5 save | F9 load | Esc quit',(12,12))
         if result!='playing':
