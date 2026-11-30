@@ -81,28 +81,31 @@ class BaseController:
     def occupied(self):
         return set().union(*(occupied_cells(u.movement) for u in self.world.units if u.health > 0))
 
-    def valid_placement(self, cell):
-        spec = self.player.ready_building()
+    def valid_placement(self, cell, house=None):
+        house = self.player if house is None else house
+        spec = house.ready_building()
         if spec is None:
             return False
         own = set().union(*(footprint((b.grid_x,b.grid_y),b.build_spec.foundation)
-                           for b in self.player.buildings))
+                           for b in house.buildings))
         m = self.world.map
         return can_place(cell,spec,m.contains,self.world.blocked_cells(),
                          self.occupied(),self.ore,own,m.height_at)
 
-    def place(self, cell):
+    def place(self, cell, house=None):
+        house = self.player if house is None else house
         self.sync()
-        if not self.valid_placement(cell):
+        if not self.valid_placement(cell,house):
             self.message = 'Invalid placement'
             return False
         def complete(spec):
-            building = self.factory.create(spec.id,*cell,self.player.name)
+            building = self.factory.create(spec.id,*cell,house.name)
             self.world.add_building(building)
             return True
-        if self.player.place(complete):
-            self.placing = False
-            self.message = 'Building placed'
+        if house.place(complete):
+            if house is self.player:
+                self.placing = False
+                self.message = 'Building placed'
             self.sync()
             return True
         return False
