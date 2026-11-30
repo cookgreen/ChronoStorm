@@ -4,6 +4,9 @@ import sys
 import ra2mix
 from config.config_loader import game_config
 from game.world.world import World
+from game.world.base_controller import BaseController
+from game.world.economy import footprint
+from game.entities.building_factory import BuildingFactory, catalog
 from game.world.combat import WeaponRegistry, demo_weapon
 from game.world.terrain import TerrainAtlas
 from parsers.map_parser import MapData
@@ -19,13 +22,6 @@ from parsers.shp_parser import ShpParser
 from parsers.mix_parser import MixParser
 from engine.asset_manager import AssetManager
 
-class DummyGameState:
-    def __init__(self):
-        self.player_credits = 10000
-        self.has_radar = True
-        self.has_radar_building = False
-        self.has_power = False
-
 class EngineCore:
     def __init__(self, map_path=None):
         pygame.init()
@@ -40,7 +36,6 @@ class EngineCore:
         
         self.font = pygame.font.SysFont("arial", 18)
         
-        self.game_state = DummyGameState()
 
         print("Loading Assets...")
         
@@ -87,6 +82,9 @@ class EngineCore:
         except FileNotFoundError as exc:
             print(f'INI missing ({exc}); using legacy conscript demo')
 
+        self.build_specs = catalog(self.type_registry, demo=map_path is None)
+        self.building_factory = BuildingFactory(self.type_registry,self.assets,self.unit_pal.colors,self.build_specs)
+        self.is_demo = map_path is None
         self.isotem_pal = PalParser(isotem_pal_bytes)
         self.tesla_rector_shp = ShpParser(ngpowr_shp_bytes, self.isotem_pal.colors)
         self.construction_yard_shp = ShpParser(ngcnst_shp_bytes, self.isotem_pal.colors)
@@ -121,14 +119,26 @@ class EngineCore:
         self.game_world.add_building(self.allied_construction_yard)
         self.game_world.add_building(self.allied_refinary)
 
+        for building, identifier, owner in [(self.reactor,'NAPOWR','Soviet'),
+                (self.construction_yard,'NACNST','Soviet'),
+                (self.allied_construction_yard,'GACNST','Allied'),
+                (self.allied_refinary,'GAREFN','Allied')]:
+            building.build_spec = self.build_specs.get(identifier.casefold())
+            building.owner = owner
+            if building.build_spec:
+                building.width_tiles,building.height_tiles = building.build_spec.foundation
         if map_path is not None:
             self.load_map(map_path)
+        country = 'Russians' if self.is_demo else self.map_data.ini.get_string(self.game_world.player_owner,'Country',self.game_world.player_owner)
+        self.game_state = BaseController(self.game_world,self.build_specs,self.building_factory,self.create_produced_unit,country)
+        if self.is_demo:
+            self.game_state.ore = {(x,y):500 for x,y in [(2,10),(2,11),(3,11),(3,12),(4,12),(4,13)]}
 
         self.sidebar_ui = UIManager(self.assets, self.sidebar_pal.colors)
         self.sidebar_ui.load_from_xml("data/sidebar_sov.xml")
 
         self.debug_ui = UIManager(self.assets, self.sidebar_pal.colors)
-        self.debug_ui.load_from_xml("data/debug_panel.xml")
+        # Retire the previous fake-power debug buttons.
 
     
     def load_map(self, path):
@@ -145,6 +155,13 @@ class EngineCore:
                 continue
             cell = data.normalize(placement.x, placement.y)
             if placement.kind == 'Structures':
+                try:
+                    building = self.building_factory.create(placement.identifier,*cell,placement.owner)
+                    if all(world.map.contains(c) for c in footprint(cell,building.build_spec.foundation)):
+                        world.add_building(building)
+                        continue
+                except (KeyError,ValueError,FileNotFoundError) as exc:
+                    print(f'Map building {placement.identifier}: {exc}')
                 width, height = 1, 1
                 if self.type_registry:
                     try:
@@ -173,7 +190,7 @@ class EngineCore:
         for cell, value in data.overlays.items():
             if value != 255:
                 world.map_markers.append((data.normalize(*cell),(140,160,200)))
-        owners = [u.owner for u in world.units if u.owner.casefold() not in ('neutral','special','')]
+        owners = [u.owner for u in world.units+world.buildings if u.owner.casefold() not in ('neutral','special','')]
         requested = data.ini.get_string('Basic','Player')
         world.player_owner = requested or next(iter(owners),'Player')
         for owner in owners:
@@ -185,6 +202,13 @@ class EngineCore:
                       if cell in data.tiles), world.map.draw_order[len(world.map.draw_order)//2])
         world.map.center_on(start,(max(1,self.screen.get_width()-168),self.screen.get_height()))
         print(f'Loaded {data.name}: {len(data.tiles)} cells, {len(world.units)} infantry; markers are placeholders')
+
+    def create_produced_unit(self, identifier, x, y):
+        if self.unit_factory is not None and identifier.casefold() in self.type_registry.types:
+            return self.bind_weapons(self.unit_factory.create(identifier,x,y),demo=self.is_demo)
+        if self.is_demo and identifier.casefold() == 'e2':
+            return self.bind_weapons(Unit(self.conscript_shp,x,y,walk_sequence=Sequence(8,6,6,10)),demo=True)
+        raise KeyError(identifier)
 
     def bind_weapons(self, unit, demo=False):
         if unit.unit_type is not None and self.weapon_registry is not None:
@@ -225,11 +249,16 @@ class EngineCore:
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 self.running = False
             elif event.type == pygame.MOUSEBUTTONDOWN and not blocked:
-                if event.button == 1:
+                if event.button == 1 and self.game_state.placing:
+                    self.game_state.place(self.game_world.map.screen_to_grid(*pos))
+                elif event.button == 1:
                     self.drag_start = pos
                     self.drag_additive = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
                 elif event.button == 3:
-                    self.game_world.command_at(pos)
+                    if self.game_state.placing:
+                        self.game_state.placing = False
+                    else:
+                        self.game_world.command_at(pos)
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 if self.drag_start is not None and not blocked:
                     rect = self.selection_rect(pos)
@@ -259,6 +288,7 @@ class EngineCore:
             if dx or dy:
                 self.game_world.map.pan(dx,dy,(max(1,self.screen.get_width()-168),self.screen.get_height()))
         self.game_world.update(mouse_pos, is_ui_hovered, dt)
+        self.game_state.update(dt)
         self.sidebar_ui.update(dt, self.game_state)
         self.debug_ui.update(dt, self.game_state)
 
@@ -268,6 +298,17 @@ class EngineCore:
 
         # 渲染底层地图
         self.game_world.draw(self.screen)
+        for cell in self.game_state.ore:
+            sx,sy = self.game_world.map.grid_to_screen(*cell)
+            pygame.draw.circle(self.screen,(215,185,65),(int(sx),int(sy)),5,2)
+        spec = self.game_state.player.ready_building()
+        if self.game_state.placing and spec is not None:
+            cell = self.game_world.map.screen_to_grid(*mouse_pos)
+            if self.game_world.map.contains(cell):
+                color = (70,230,100) if self.game_state.valid_placement(cell) else (240,65,65)
+                for x,y in footprint(cell,spec.foundation):
+                    sx,sy = self.game_world.map.grid_to_screen(x,y)
+                    pygame.draw.polygon(self.screen,color,[(sx,sy-15),(sx+30,sy),(sx,sy+15),(sx-30,sy)],2)
         if self.drag_start is not None:
             pygame.draw.rect(self.screen, (80, 255, 80), self.selection_rect(mouse_pos), 1)
 
