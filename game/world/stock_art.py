@@ -1,4 +1,5 @@
 """Original map overlay and terrain-object SHP loading."""
+from parsers.overlay_types import overlay_ids, overlay_identifier
 from parsers.shp_parser import ShpParser
 
 class StockArt:
@@ -26,16 +27,16 @@ class StockArt:
         return self.cache[key]
     def attach(self,world,data):
         ore={};missing=[]
-        overlay_types=self.registry.rules.section('OverlayTypes')
+        overlay_types=overlay_ids(self.registry.rules)
         for cell,index in data.overlays.items():
             if index==255: continue
-            identifier=overlay_types.get(str(index))
+            identifier=overlay_identifier(overlay_types,index)
             if not identifier:
                 missing.append('overlay '+str(index));continue
             try:
                 frames=self.sprite(identifier)
                 frame=data.overlay_frames.get(cell,0)
-                if frame>=len(frames): raise ValueError('overlay frame out of range')
+                if not 0<=frame<len(frames): raise ValueError(f'overlay frame {frame} out of range (SHP frames={len(frames)}, index={index}, cell={cell})')
                 c=data.normalize(*cell)
                 is_ore=self.registry.rules.get_bool(identifier,'Tiberium',False) or identifier.upper().startswith(('TIB','GEM'))
                 if is_ore: ore[c]=max(1,frame+1)*25
