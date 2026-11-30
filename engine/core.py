@@ -109,42 +109,31 @@ class EngineCore:
         raise FileNotFoundError(f"在 MIX 包中找不到文件: {filename}")
 
     def handle_events(self):
-        """集中处理事件，并计算 UI 阻断"""
-        mouse_pos = pygame.mouse.get_pos()
-        # 核心：判断鼠标是否悬停在任意 UI 元素上
-        
-        is_ui_hovered = False
+        """Dispatch UI events before world commands, using event coordinates."""
         for event in pygame.event.get():
-            is_ui_hovered = self.sidebar_ui.handle_event(event, mouse_pos)
-            is_ui_hovered = self.debug_ui.handle_event(event, mouse_pos)
-            
+            pos = getattr(event, "pos", pygame.mouse.get_pos())
+            sidebar_handled = self.sidebar_ui.handle_event(event, pos)
+            debug_handled = self.debug_ui.handle_event(event, pos)
+            blocked = (sidebar_handled or debug_handled
+                       or self.sidebar_ui.contains_point(pos)
+                       or self.debug_ui.contains_point(pos))
             if event.type == pygame.QUIT:
                 self.running = False
-                
-            elif event.type == pygame.MOUSEBUTTONDOWN:
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                self.running = False
+            elif event.type == pygame.MOUSEBUTTONDOWN and not blocked:
                 if event.button == 1:
-                    if is_ui_hovered:
-                        # TODO: 在这里触发 VScrollLabel 或按钮的点击事件
-                        pass
-                    else:
-                        h_x, h_y = self.game_world.hovered_grid
-                        if 0 <= h_x < self.game_world.map.cols and 0 <= h_y < self.game_world.map.rows:
-                            print(f"向地图下发指令，坐标: ({h_x}, {h_y})")
+                    self.game_world.select_at(pos)
+                elif event.button == 3:
+                    self.game_world.move_selected(pos)
 
-        return mouse_pos, is_ui_hovered
+        mouse_pos = pygame.mouse.get_pos()
+        hovered = (self.sidebar_ui.contains_point(mouse_pos)
+                   or self.debug_ui.contains_point(mouse_pos))
+        return mouse_pos, hovered
 
     def update(self, dt, mouse_pos, is_ui_hovered):
-        """逻辑更新"""
-        # 将鼠标位置和 UI 阻断状态传递给地图
-        self.game_world.update(mouse_pos, is_ui_hovered)
-        
-        # 让动员兵实时追踪鼠标
-        if not is_ui_hovered:
-            self.conscript.update(mouse_pos, self.game_world.map)
-            
-        if pygame.mouse.get_pressed()[2]: # 点鼠标右键扣钱
-            self.game_state.player_credits -= 10
-            
+        self.game_world.update(mouse_pos, is_ui_hovered, dt)
         self.sidebar_ui.update(dt, self.game_state)
         self.debug_ui.update(dt, self.game_state)
 
