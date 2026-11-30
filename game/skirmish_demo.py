@@ -6,7 +6,7 @@ from game.world.base_controller import BaseController
 from game.world.skirmish import scenario_specs, match_result, SkirmishAI
 from game.world.combat import demo_weapon, Weapon, Warhead, Projectile
 from game.world.transport import Transport
-from game.world.visibility import Visibility
+from game.world.visibility import Intelligence
 from game.entities.unit import Unit
 from game.entities.building import Building
 from game.world.skirmish_state import MatchSettings, snapshot, save, load, restore
@@ -82,8 +82,9 @@ def create_match(settings=MatchSettings()):
                                        (12,10),(13,10),(14,10),(15,10),(16,10)] if settings.ore_per_cell > 0}
     if settings.extended:
         economy.transport=Transport(economy)
-        world.visibility=Visibility()
-        world.visibility.update(world,world.player_owner)
+        world.intelligence=Intelligence()
+        world.intelligence.update(world)
+        world.visibility=world.intelligence.for_owner(world.player_owner)
     return world,economy
 
 
