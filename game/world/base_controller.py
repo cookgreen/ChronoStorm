@@ -1,0 +1,102 @@
+"""Adapter between the pure economy and the world/asset factories."""
+from game.world.economy import House, can_place, footprint, mine
+from game.world.formation import occupied_cells
+
+
+class BaseController:
+    def __init__(self, world, specs, factory, create_unit, country='', credits=10000):
+        self.world = world
+        self.specs = specs
+        self.factory = factory
+        self.create_unit = create_unit
+        self.houses = {}
+        self.ore = {}
+        self.message = ''
+        self.placing = False
+        self.player = self.house(world.player_owner,country,credits)
+        self.sync()
+
+    def house(self, owner, country='', credits=10000):
+        key = owner.casefold()
+        if key not in self.houses:
+            self.houses[key] = House(owner,credits,country)
+        return self.houses[key]
+
+    def sync(self):
+        for house in self.houses.values():
+            house.buildings.clear()
+        for b in self.world.buildings:
+            if getattr(b,'build_spec',None) is not None:
+                self.house(b.owner).buildings.append(b)
+
+    def enqueue(self, identifier):
+        spec = self.specs.get(identifier.casefold())
+        if spec is None:
+            self.message = 'Missing type: '+identifier
+            return False
+        self.sync()
+        reason = self.player.enqueue(spec)
+        self.message = reason or 'Queued: '+identifier
+        return not reason
+
+    def cancel(self, category):
+        if self.player.cancel(category):
+            self.message = 'Cancelled; refunded'
+            if category == 'building':
+                self.placing = False
+
+    def occupied(self):
+        return set().union(*(occupied_cells(u.movement) for u in self.world.units if u.health > 0))
+
+    def valid_placement(self, cell):
+        spec = self.player.ready_building()
+        if spec is None:
+            return False
+        own = set().union(*(footprint((b.grid_x,b.grid_y),b.build_spec.foundation)
+                           for b in self.player.buildings))
+        m = self.world.map
+        return can_place(cell,spec,m.contains,self.world.blocked_cells(),
+                         self.occupied(),self.ore,own,m.height_at)
+
+    def place(self, cell):
+        self.sync()
+        if not self.valid_placement(cell):
+            self.message = 'Invalid placement'
+            return False
+        def complete(spec):
+            building = self.factory.create(spec.id,*cell,self.player.name)
+            self.world.add_building(building)
+            return True
+        if self.player.place(complete):
+            self.placing = False
+            self.message = 'Building placed'
+            self.sync()
+            return True
+        return False
+
+    def spawn(self, house, spec):
+        blocked = self.world.blocked_cells() | self.occupied()
+        for b in house.buildings:
+            if b.build_spec.factory.casefold() != 'infantrytype':
+                continue
+            cells = footprint((b.grid_x,b.grid_y),b.build_spec.foundation)
+            adjacent = {(x+dx,y+dy) for x,y in cells
+                        for dx,dy in ((1,0),(-1,0),(0,1),(0,-1))}-cells
+            for cell in sorted(adjacent):
+                if cell in blocked or not self.world.map.contains(cell):
+                    continue
+                try:
+                    unit = self.create_unit(spec.id,*cell)
+                except (KeyError,FileNotFoundError,ValueError,NotImplementedError) as exc:
+                    self.message = 'Spawn failed: '+str(exc)
+                    return False
+                unit.owner = house.name
+                self.world.add_unit(unit)
+                return True
+        return False
+
+    def update(self, dt):
+        self.sync()
+        for house in self.houses.values():
+            mine(house,self.ore,dt)
+            house.update(dt,lambda spec: self.spawn(house,spec))
