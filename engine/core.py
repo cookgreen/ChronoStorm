@@ -113,6 +113,8 @@ class EngineCore:
             country=data.ini.get_string(world.player_owner,'Country',world.player_owner)
             start=next((data.normalize(*c) for _,c in sorted(data.waypoints.items()) if c in data.tiles),world.map.draw_order[len(world.map.draw_order)//2])
         self.game_state=BaseController(world,self.build_specs,self.building_factory,self.create_produced_unit,country,credits)
+        self.game_state.stock_options=True
+        self.game_state.registry=self.type_registry
         self.game_state.ore=ore
         world.ore=ore
         self.game_state.transport=Transport(self.game_state)
