@@ -3,6 +3,7 @@
 import pygame
 import io
 from game.ui.panel import Panel
+from game.ui.button import Button
 from parsers.shp_parser import ShpParser
 
 class UIScript:
@@ -22,6 +23,9 @@ class UIScript:
         if self.btn_sell:
             self.btn_sell.on_click = self.on_sell_clicked
             
+        self.game_state = None
+        self.production_buttons = []
+        self.option_ids = []
         self.build_dynamic_sidebar()
         
     def build_dynamic_sidebar(self):
@@ -44,7 +48,7 @@ class UIScript:
         panel_count = available_height // unit_height
         remainder = available_height % unit_height
 
-        bg_surface = None
+        shp_frames = None
         data = self.ui_manager.assets.get_file("side2.shp")
         if data:
             parser = ShpParser(data, self.ui_manager.pal_colors)
@@ -62,11 +66,36 @@ class UIScript:
                 x=0, 
                 y=current_y, 
                 width=168, 
-                height=unit_height, 
+                height=actual_height, 
                 shp_frames=shp_frames
             )
             
             main_sidebar.add_child(tile_panel)
+
+        # Compact text production controls over the original sidebar background.
+        labels = ['Power','Barracks','Refinery','Infantry','Place building','Cancel building','Cancel infantry']
+        row_height = min(34, available_height//len(labels))
+        if row_height < 18:
+            return
+        for i,label in enumerate(labels):
+            button = Button('Production'+str(i),4,start_y+i*row_height,160,row_height-2,label)
+            button.on_click = lambda index=i:self.production_clicked(index)
+            main_sidebar.add_child(button)
+            self.production_buttons.append(button)
+
+    def production_clicked(self, index):
+        state = self.game_state
+        if state is None:
+            return
+        if index < 4:
+            if index < len(self.option_ids) and self.option_ids[index]:
+                state.enqueue(self.option_ids[index])
+        elif index == 4:
+            state.placing = state.player.ready_building() is not None
+        elif index == 5:
+            state.cancel('building')
+        elif index == 6:
+            state.cancel('infantry')
 
     def on_repair_clicked(self):
         print("玩家点击了维修按钮！准备切换鼠标指针状态...")
@@ -77,6 +106,18 @@ class UIScript:
     def update(self, dt, game_state):
         """引擎每帧或逻辑更新时调用，用于刷新动态数据"""
         if not game_state: return
+        self.game_state = game_state
+        if self.production_buttons:
+            options = game_state.options()
+            self.option_ids = [s.id if s else None for s in options]
+            for i,spec in enumerate(options):
+                self.production_buttons[i].text = f'{spec.id} ${spec.cost}' if spec else 'Unavailable'
+            bq = game_state.player.queues['building']
+            iq = game_state.player.queues['infantry']
+            self.production_buttons[4].text = ('Place '+bq[0].spec.id if game_state.player.ready_building() else
+                f'Build {int(bq[0].progress*100)}%' if bq else 'Place building')
+            self.production_buttons[5].text = f'Cancel build ({len(bq)})'
+            self.production_buttons[6].text = f'Cancel inf ({len(iq)})' + (f' {int(iq[0].progress*100)}%' if iq else '')
         
         self.radar_panel.update(dt)
         
