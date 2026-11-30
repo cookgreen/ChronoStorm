@@ -178,6 +178,14 @@ class UIManager:
         
         return Label(name, x, y, w, h, text, text_align, font_size, text_color=color)
 
+    def contains_point(self, pos):
+        def contains(widget):
+            return widget.is_visible and (
+                widget.absolute_rect.collidepoint(pos)
+                or any(contains(child) for child in widget.children)
+            )
+        return any(contains(widget) for widget in self.root_widgets)
+
     def handle_event(self, event, mouse_pos):
         for widget in reversed(self.root_widgets):
             if widget.handle_event(event, mouse_pos):
