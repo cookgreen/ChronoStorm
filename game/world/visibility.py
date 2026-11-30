@@ -5,11 +5,15 @@ class Visibility:
     def __init__(self):
         self.visible=set()
         self.explored=set()
+        self._signature=None
     def update(self,world,owner,radius=5):
+        sources=tuple(sorted((floor(e.grid_x+.5),floor(e.grid_y+.5)) for e in world.units+world.buildings if e.health>0 and e.owner.casefold()==owner.casefold()))
+        signature=(owner.casefold(),radius,sources)
+        if signature==self._signature:
+            return
+        self._signature=signature
         cells=set()
-        for e in world.units+world.buildings:
-            if e.health<=0 or e.owner.casefold()!=owner.casefold(): continue
-            x,y=floor(e.grid_x+.5),floor(e.grid_y+.5)
+        for x,y in sources:
             for dx in range(-radius,radius+1):
                 for dy in range(-radius,radius+1):
                     c=x+dx,y+dy
