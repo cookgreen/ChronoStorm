@@ -3,6 +3,8 @@ import pygame
 class Building:
     def __init__(self, shp_parser, grid_x, grid_y, width_tiles=2, height_tiles=2):
         self.shp = shp_parser
+        self.owner = 'Neutral'
+        self.build_spec = None
         self.grid_x = grid_x
         self.grid_y = grid_y
         self.width_tiles = width_tiles
@@ -12,7 +14,13 @@ class Building:
         self.pixel_offset_y = 0
 
     def draw(self, surface, map_system):
-        if not self.shp.frames: 
+        if self.shp is None or not self.shp.frames:
+            for x in range(self.grid_x,self.grid_x+self.width_tiles):
+                for y in range(self.grid_y,self.grid_y+self.height_tiles):
+                    sx,sy = map_system.grid_to_screen(x,y)
+                    points = [(sx,sy-15),(sx+30,sy),(sx,sy+15),(sx-30,sy)]
+                    pygame.draw.polygon(surface,(95,95,105),points)
+                    pygame.draw.polygon(surface,(180,180,195),points,1)
             return
             
         image = self.shp.frames[self.current_frame]
