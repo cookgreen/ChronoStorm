@@ -44,6 +44,7 @@ class EntityType:
     foundation: tuple
     ready: Sequence
     walk: Sequence | None
+    fire: Sequence | None = None
 
 
 class TypeRegistry:
@@ -75,7 +76,8 @@ class TypeRegistry:
                     csv(r.get('prerequisite', '')), r.get('primary', ''),
                     r.get('secondary', ''), a.get('voxel', 'no').lower() in ('yes', 'true', '1'),
                     foundation, sequence(seq.get('ready'), Sequence()),
-                    sequence(seq.get('walk'), None))
+                    sequence(seq.get('walk'), None),
+                    sequence(seq.get('fireup'), None))
                 self.types[identifier.casefold()] = entry
 
     def get(self, identifier):
