@@ -14,7 +14,32 @@ class World:
     def add_building(self, building):
         self.buildings.append(building)
 
-    def update(self, mouse_pos, is_ui_hovered):
+    def blocked_cells(self):
+        return {
+            (x, y)
+            for b in self.buildings
+            for x in range(b.grid_x, b.grid_x + b.width_tiles)
+            for y in range(b.grid_y, b.grid_y + b.height_tiles)
+        }
+
+    def select_at(self, pos):
+        ordered = sorted(self.units, key=lambda u: u.grid_x + u.grid_y, reverse=True)
+        selected = next((u for u in ordered if u.hit_test(pos, self.map)), None)
+        for unit in self.units:
+            unit.selected = unit is selected
+        return selected
+
+    def move_selected(self, pos):
+        goal = self.map.screen_to_grid(*pos)
+        blocked = self.blocked_cells()
+        for unit in self.units:
+            if unit.selected:
+                return unit.move_to(goal, self.map, blocked)
+        return False
+
+    def update(self, mouse_pos, is_ui_hovered, dt=0.0):
+        for unit in self.units:
+            unit.update(dt, self.map)
         if is_ui_hovered:
             self.hovered_grid = (-1, -1)
         else:
