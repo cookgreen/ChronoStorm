@@ -193,6 +193,17 @@ class World:
         # 3. 按排序后的顺序逐个渲染
         for entity in all_entities:
             entity.draw(surface, self.map)
+            if entity in self.units:
+                sx,sy = entity.screen_position(self.map)
+                if self.controllable(entity):
+                    color = (65,180,255)
+                elif entity.owner.casefold() in ('neutral','special','') or (
+                    (entity.owner.casefold(),self.player_owner.casefold()) in self.allies
+                    or (self.player_owner.casefold(),entity.owner.casefold()) in self.allies):
+                    color = (180,180,180)
+                else:
+                    color = (235,75,75)
+                pygame.draw.circle(surface,color,(int(sx),int(sy+9)),3)
         for shot,ttl in self.shots:
             sx,sy = self.map.grid_to_screen(*shot.start)
             ex,ey = self.map.grid_to_screen(*shot.end)
