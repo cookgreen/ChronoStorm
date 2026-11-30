@@ -17,6 +17,7 @@ class World:
         self.shots = []
         self.casualties = 0
         self.destroyed_buildings = 0
+        self.visibility = None
 
     def add_unit(self, unit):
         self.units.append(unit)
@@ -39,6 +40,7 @@ class World:
         ordered = sorted(self.units + self.buildings, key=lambda u: u.grid_x + u.grid_y, reverse=True)
         return next((u for u in ordered if u.health > 0
                      and u.owner.casefold() != self.player_owner.casefold()
+                     and (self.visibility is None or self.visibility.sees(u))
                      and u.hit_test(pos,self.map)), None)
 
     def attack_selected(self, target):
@@ -166,6 +168,8 @@ class World:
             if unit.attack_target is not None and unit.attack_target.health <= 0:
                 unit.attack_target = None
                 unit.stop()
+        if self.visibility is not None:
+            self.visibility.update(self,self.player_owner)
         self.hovered_grid = (-1, -1) if is_ui_hovered else self.map.screen_to_grid(*mouse_pos)
 
     def draw(self, surface):
@@ -195,6 +199,8 @@ class World:
 
         # 3. 按排序后的顺序逐个渲染
         for entity in all_entities:
+            if self.visibility is not None and not self.controllable(entity) and not self.visibility.sees(entity):
+                continue
             entity.draw(surface, self.map)
             if entity in self.buildings:
                 sx,sy = self.map.grid_to_screen(entity.grid_x,entity.grid_y)
@@ -213,6 +219,8 @@ class World:
                     color = (235,75,75)
                 pygame.draw.circle(surface,color,(int(sx),int(sy+9)),3)
         for shot,ttl in self.shots:
+            if self.visibility is not None and not all((round(x),round(y)) in self.visibility.visible for x,y in (shot.start,shot.end)):
+                continue
             sx,sy = self.map.grid_to_screen(*shot.start)
             ex,ey = self.map.grid_to_screen(*shot.end)
             pygame.draw.line(surface,(255,220,105),(sx,sy-8),(ex,ey-8),1)
