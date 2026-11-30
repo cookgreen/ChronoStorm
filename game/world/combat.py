@@ -91,8 +91,15 @@ def demo_weapon():
                   Projectile('Demo', invisible=True))
 
 
+def target_distance(x, y, target):
+    # A building is a rectangle of occupied cell centers, not just its anchor.
+    tx = min(max(x,target.grid_x),target.grid_x+getattr(target,'width_tiles',1)-1)
+    ty = min(max(y,target.grid_y),target.grid_y+getattr(target,'height_tiles',1)-1)
+    return hypot(x-tx,y-ty)
+
+
 def distance(a, b):
-    return hypot(a.grid_x-b.grid_x, a.grid_y-b.grid_y)
+    return target_distance(a.grid_x,a.grid_y,b)
 
 
 def hostile(a, b, allies=()):
@@ -123,19 +130,20 @@ class Shot:
     damage: int
 
 
-def combat_step(units, dt, allies=()):
+def combat_step(units, dt, allies=(), buildings=()):
     """One simulation step. Damage resolves together so mutual kills work."""
     live = [u for u in units if u.health > 0]
+    targets = live + [b for b in buildings if b.health > 0]
     pending = []
     for u in live:
         u.cooldown = max(0.0, u.cooldown-max(0,dt))
         target = u.attack_target
-        if target not in live or (target is not None and not hostile(u,target,allies)):
+        if target not in targets or (target is not None and not hostile(u,target,allies)):
             u.attack_target = target = None
         if u.movement.path:
             continue
         if target is None:
-            candidates = [v for v in live if hostile(u,v,allies) and any(
+            candidates = [v for v in targets if hostile(u,v,allies) and any(
                 in_range(w,distance(u,v)) for w in available_weapons(u,v))]
             target = min(candidates,key=lambda v:distance(u,v),default=None)
         if target is None:
