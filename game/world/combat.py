@@ -141,7 +141,7 @@ def combat_step(units, dt, allies=(), buildings=(), can_see=None):
         target = u.attack_target
         if target not in targets or (target is not None and (not hostile(u,target,allies) or not can_see(u.owner,target))):
             u.attack_target = target = None
-        if u.movement.path:
+        if u.movement.path or u.cooldown > 1e-9 or not u.weapons:
             continue
         if target is None:
             candidates = [v for v in targets if hostile(u,v,allies) and can_see(u.owner,v) and any(
