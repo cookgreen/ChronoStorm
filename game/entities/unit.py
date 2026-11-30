@@ -1,6 +1,7 @@
 import pygame
 import math
 from game.world.movement import GridMovement
+from game.world.formation import anchor_blocked
 from game.entities.animation import Sequence
 
 
@@ -10,6 +11,9 @@ class Unit:
         self.shp = shp_parser
         self.movement = GridMovement(grid_x, grid_y, speed=speed)
         self.unit_type = unit_type
+        if getattr(unit_type,'category',None)=='vehicle':
+            self.movement.footprint=unit_type.foundation
+            self.movement.turn_rate=unit_type.turn_rate*22.5
         self.ready_sequence = ready_sequence or Sequence()
         self.max_health = unit_type.strength if unit_type else 100
         self.health = self.max_health
@@ -47,6 +51,8 @@ class Unit:
         return self.movement.y
 
     def move_to(self, goal, map_system, blocked):
+        blocked = map_system.blocked_for(self) | set(blocked) if hasattr(map_system,'blocked_for') else set(blocked)
+        blocked = anchor_blocked(blocked,map_system.cols,map_system.rows,self.movement.footprint)
         accepted = self.movement.order(goal, map_system.cols, map_system.rows, blocked)
         if accepted:
             self.goal = goal
