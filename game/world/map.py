@@ -141,12 +141,34 @@ class IsometricMap:
         sx,sy = self.grid_to_screen(*cell)
         self.pan(viewport[0]/2-sx,viewport[1]/2-sy,viewport)
 
+    def _visible_cells(self, viewport, margin=240):
+        if self.tiles is None:
+            return [(x,y) for x in range(self.cols) for y in range(self.rows)]
+        corners=((viewport.left-margin,viewport.top-margin),
+                 (viewport.right+margin,viewport.top-margin),
+                 (viewport.right+margin,viewport.bottom+margin),
+                 (viewport.left-margin,viewport.bottom+margin))
+        xs=[];ys=[]
+        for sx,sy in corners:
+            ax=(sx-self.offset_x)/30.0
+            ay=(sy-self.offset_y)/15.0
+            for height in self.heights or (0,):
+                xs.append((ax+ay+height)/2.0)
+                ys.append((ay-ax+height)/2.0)
+        min_x=max(0,math.floor(min(xs))-2)
+        max_x=min(self.cols-1,math.ceil(max(xs))+2)
+        min_y=max(0,math.floor(min(ys))-2)
+        max_y=min(self.rows-1,math.ceil(max(ys))+2)
+        cells=[(x,y) for x in range(min_x,max_x+1)
+               for y in range(min_y,max_y+1) if (x,y) in self.tiles]
+        return sorted(cells,key=lambda c:(sum(c),c[0]))
+
     def draw_terrain(self, surface, visibility=None):
         if self.tiles is None:
             return self._draw_terrain(surface,visibility)
         # Terrain is static: rebuild only if camera, viewport or fog changes.
-        fog=None if visibility is None else (frozenset(visibility.visible),frozenset(visibility.explored))
-        key=(surface.get_size(),self.offset_x,self.offset_y,fog)
+        fog_version=None if visibility is None else getattr(visibility,'version',0)
+        key=(surface.get_size(),self.offset_x,self.offset_y,fog_version)
         if key!=self._terrain_cache_key:
             layer=pygame.Surface(surface.get_size(),pygame.SRCALPHA)
             self._draw_terrain(layer,visibility)
@@ -156,12 +178,10 @@ class IsometricMap:
 
     def _draw_terrain(self, surface, visibility=None):
         viewport = surface.get_rect()
-        if self.tiles is None:
-            cells = ((x,y) for x in range(self.cols) for y in range(self.rows))
-        elif visibility is not None:
-            cells=sorted((visibility.visible|visibility.explored)&self.tiles.keys(),key=lambda c:(sum(c),c[0]))
-        else:
-            cells = self.draw_order
+        cells=self._visible_cells(viewport)
+        if visibility is not None:
+            explored=visibility.visible|visibility.explored
+            cells=(cell for cell in cells if cell in explored)
         for x,y in cells:
             cell=(x,y)
             # Never draw either base or extension of an unexplored retail tile.
