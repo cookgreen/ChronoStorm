@@ -61,9 +61,13 @@ class SkirmishAI:
                 if identifier not in ids:
                     h.enqueue(self.economy.specs[identifier])
                     break
-        if len(units)+len(h.queues['infantry']) < 12 and not h.queues['infantry']:
+        extended = 'tank' in self.economy.specs
+        has_harvester = any(getattr(u,'kind','RIFLE')=='HARVESTER' for u in units)
+        infrastructure = {b.build_spec.id.casefold() for b in h.buildings}
+        economy_ready = not extended or ({'power','barracks','refinery','factory'} <= infrastructure and (has_harvester or not self.economy.ore))
+        if economy_ready and len(units)+len(h.queues['infantry']) < 12 and not h.queues['infantry']:
             h.enqueue(self.economy.specs['rifle'])
-        if 'tank' in self.economy.specs and not h.queues['vehicle'] and len(units)<12:
+        if extended and {'power','barracks','refinery','factory'} <= infrastructure and not h.queues['vehicle'] and len(units)<12:
             if not any(getattr(u,'kind','RIFLE')=='HARVESTER' for u in units) and self.economy.ore:
                 h.enqueue(self.economy.specs['harvester'])
             else:
