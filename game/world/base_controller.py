@@ -310,32 +310,38 @@ class BaseController:
                 del self.pending_harvesters[key]
 
     def spawn(self, house, spec):
-        blocked = self.world.blocked_cells() | self.occupied()
         for b in house.buildings:
             if b.build_spec.factory.casefold() != ('unittype' if spec.category=='vehicle' else 'infantrytype'):
                 continue
-            cells = footprint((b.grid_x,b.grid_y),b.build_spec.foundation)
-            adjacent = {(x+dx,y+dy) for x,y in cells
-                        for dx,dy in ((1,0),(-1,0),(0,1),(0,-1))}-cells
-            for cell in sorted(adjacent):
-                if cell in blocked or not self.world.map.contains(cell):
-                    continue
-                try:
-                    unit = self.create_unit(spec.id,*cell)
-                except (KeyError,FileNotFoundError,ValueError,NotImplementedError) as exc:
-                    self.message = 'Spawn failed: '+str(exc)
-                    return False
-                unit.owner = house.name
-                size=getattr(unit.movement,'footprint',(1,1))
-                used=footprint(cell,size)
-                if used&blocked or not all(self.world.map.contains(c) for c in used):
-                    continue
-                self.world.add_unit(unit)
-                rally = self.rally_points.get(id(b))
-                if rally and rally[0] is b and getattr(unit, 'kind', '') != 'HARVESTER':
-                    unit.move_to(rally[1], self.world.map,
-                                 self.world.blocked_cells(unit) | self.world.occupied_by_others(unit))
-                return True
+            origin=(b.grid_x,b.grid_y)
+            try:
+                probe=self.create_unit(spec.id,*origin)
+                size=getattr(probe.movement,'footprint',(1,1))
+                blocked=self.world.blocked_cells(probe)|self.occupied()
+                cells=footprint(origin,b.build_spec.foundation)
+                adjacent={(x+dx,y+dy) for x,y in cells
+                          for dx,dy in ((1,0),(-1,0),(0,1),(0,-1))}-cells
+                candidates={(x-dx,y-dy) for x,y in adjacent
+                            for dx in range(size[0]) for dy in range(size[1])}
+                for cell in sorted(candidates,key=lambda c:(-sum(c),c)):
+                    used=footprint(cell,size)
+                    if used&blocked or not all(self.world.map.contains(c) for c in used):
+                        continue
+                    if len({self.world.map.height_at(*c) for c in used})!=1:
+                        continue
+                    unit=self.create_unit(spec.id,*cell)
+                    unit.owner=house.name
+                    self.world.add_unit(unit)
+                    rally=self.rally_points.get(id(b))
+                    if rally and rally[0] is b and getattr(unit,'kind','')!='HARVESTER':
+                        unit.move_to(rally[1],self.world.map,
+                                     self.world.blocked_cells(unit)|self.world.occupied_by_others(unit))
+                    if house is self.player: self.message='Produced: '+spec.id
+                    return True
+            except (KeyError,FileNotFoundError,ValueError,NotImplementedError) as exc:
+                if house is self.player: self.message='Spawn failed: '+str(exc)
+                return False
+        if house is self.player: self.message='Production exit blocked: '+spec.id
         return False
 
     def update(self, dt):

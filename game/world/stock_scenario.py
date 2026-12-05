@@ -98,7 +98,7 @@ class StockAI:
             for k,category in [('infantry','infantry'),('harvester' if e.ore and not any(getattr(u,'kind','')=='HARVESTER' for u in units) else 'tank','vehicle')]:
                 spec=e.specs.get(p[k].casefold())
                 if spec and not h.queues[category]: h.enqueue(spec)
-        fighters=[u for u in units if u.weapons]
+        fighters=[u for u in units if u.weapons and getattr(u,'kind','')!='HARVESTER']
         if len(fighters)>=self.attack_size: self.raiding=True
         intel=w.intelligence
         enemies=[v for v in w.units+w.buildings if v.health>0 and hostile(SimpleNamespace(owner=h.name),v,w.allies) and (intel is None or intel.sees(h.name,v))]

@@ -29,6 +29,7 @@ class Building:
         self.is_constructing = False
         self.house_powered = True
         self.animation_times = [0.0 for _ in self.animation_layers]
+        self._last_tracks = [None for _ in self.animation_layers]
 
     def start_buildup(self):
         if self.buildup_frames and self.buildup_duration > 0:
@@ -57,6 +58,9 @@ class Building:
         self.animation_time += dt
         for index, track in enumerate(self.animation_layers):
             track=self.animation_track(index)
+            if self._last_tracks[index] is not track:
+                self.animation_times[index]=0.0
+                self._last_tracks[index]=track
             if track is None:
                 self.animation_times[index]=0.0
                 continue
