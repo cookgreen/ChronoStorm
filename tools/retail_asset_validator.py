@@ -101,7 +101,7 @@ def run(args, audit, report):
     from game.entities.building_factory import BuildingFactory, catalog
     from game.entities.unit_factory import UnitFactory
     from game.world.terrain import TerrainAtlas, THEATERS
-    from game.world.stock_art import StockArt
+    from game.world.stock_art import StockArt, sprite_candidates
     from game.world.economy import footprint
     from game.world.stock_setup import valid_starts
     from parsers.map_parser import MapData
@@ -145,9 +145,8 @@ def run(args, audit, report):
             ok,pal=audit.check('palette','unit'+ext+'.pal',unit_palette)
             if ok: palettes[theater]=pal
             for name in registry.rules.section('OverlayTypes').values():
-                image=(registry.art.section(name).get('image') or name).lower().removesuffix('.shp')
-                filename=image+'.'+ext
-                known.setdefault(ra2_crc(filename),(filename,'SHP'))
+                for filename in sprite_candidates(registry,name,ext):
+                    known.setdefault(ra2_crc(filename),(filename,'SHP'))
         # Direct known VXL/HVA names, including optional parts if present.
         for spec in registry.types.values():
             base=spec.image.lower().removesuffix('.vxl' if spec.voxel else '.shp')

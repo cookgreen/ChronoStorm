@@ -28,6 +28,11 @@
 
 ## Latest development milestones
 
+**Retail overlay compatibility hotfix**
+
+- Resolve overlay and terrain-object resource names through Rules.ini `Image=` and the referenced Art.ini section before theater filename lookup. Retail aliases such as `BRIDGE1/BRIDGE2 -> BRIDGE` and `TIB2_01 -> TIB01` now share decoded artwork while preserving logical overlay IDs and mining behavior.
+- Retail Asset Validator uses the same filename resolution. Missing or invalid assets remain explicit errors; no placeholder sprites are introduced. Full high-bridge traversal and original-map visual acceptance remain pending.
+
 **30 November 2026 — Retail playtest correction pass**
 
 - Keep infantry SHP's counter-clockwise eight-facing sequence separate from the unchanged 32-heading VXL vehicle conversion.

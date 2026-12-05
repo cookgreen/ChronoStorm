@@ -3,6 +3,31 @@ from parsers.overlay_types import overlay_ids, overlay_identifier
 from parsers.shp_parser import ShpParser
 from collections import Counter
 
+def sprite_candidates(registry, identifier, extension):
+    """Resolve Rules Image -> Art section -> Art Image -> theater filename.
+
+    Keep the original logical identifier for gameplay and overlay indexing.
+    Rules aliases such as BRIDGE1 and TIB2_01 are not asset filenames.
+    """
+    logical = identifier.strip()
+    art_key = registry.rules.get_string(logical, 'Image', logical).strip() or logical
+    art = registry.art.section(art_key)
+    if not art and art_key.casefold() != logical.casefold():
+        art = registry.art.section(logical)
+    image = (art.get('image') or art_key).strip().lower()
+    for suffix in ('.shp', '.tem', '.sno', '.urb', '.ubn', '.des', '.lun'):
+        if image.endswith(suffix):
+            image = image[:-len(suffix)]
+            break
+    names = [image+'.shp', image+'.'+extension]
+    if art.get('theater', 'no').casefold() in ('yes', 'true', '1'):
+        names.reverse()
+    if art.get('newtheater', 'no').casefold() in ('yes', 'true', '1') and len(image)>2:
+        letter = {'tem':'t','sno':'a','urb':'u','ubn':'n','des':'d','lun':'l'}[extension]
+        names[:0] = [image[0]+letter+image[2:]+'.shp', image[0]+'g'+image[2:]+'.shp']
+    return tuple(dict.fromkeys(names))
+
+
 class StockArt:
     def __init__(self,assets,registry,palette,extension):
         self.assets=assets;self.registry=registry;self.palette=palette;self.extension=extension
@@ -10,13 +35,11 @@ class StockArt:
     def sprite(self,identifier):
         key=identifier.casefold()
         if key not in self.cache:
-            a=self.registry.art.section(identifier)
-            image=(a.get('image') or identifier).lower().removesuffix('.shp')
-            names=[image+'.shp',image+'.'+self.extension]
-            if a.get('theater','no').casefold()=='yes': names.reverse()
-            if a.get('newtheater','no').casefold()=='yes' and len(image)>2:
-                letter={'tem':'t','sno':'a','urb':'u','ubn':'n','des':'d','lun':'l'}[self.extension]
-                names[:0]=[image[0]+letter+image[2:]+'.shp',image[0]+'g'+image[2:]+'.shp']
+            names=sprite_candidates(self.registry,identifier,self.extension)
+            resolved_key=names
+            if resolved_key in self.cache:
+                self.cache[key]=self.cache[resolved_key]
+                return self.cache[key]
             for filename in names:
                 raw=self.assets.get_file(filename)
                 if raw:
@@ -33,6 +56,9 @@ class StockArt:
                         raise ValueError(f'{filename}: {exc}') from exc
                     if frames:
                         self.cache[key]=frames
+                        self.cache[resolved_key]=frames
+                        if filename.split('.')[0] != key:
+                            print(f'Map art alias: {identifier} -> {filename}')
                         break
             else: raise FileNotFoundError(' / '.join(names))
         return self.cache[key]
