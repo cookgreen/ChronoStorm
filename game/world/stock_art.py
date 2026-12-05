@@ -10,7 +10,8 @@ def sprite_candidates(registry, identifier, extension):
     Rules aliases such as BRIDGE1 and TIB2_01 are not asset filenames.
     """
     logical = identifier.strip()
-    art_key = registry.rules.get_string(logical, 'Image', logical).strip() or logical
+    rules = getattr(registry, 'rules', None)
+    art_key = (rules.get_string(logical, 'Image', logical).strip() or logical) if rules is not None else logical
     art = registry.art.section(art_key)
     if not art and art_key.casefold() != logical.casefold():
         art = registry.art.section(logical)
@@ -36,7 +37,8 @@ class StockArt:
         key=identifier.casefold()
         if key not in self.cache:
             names=sprite_candidates(self.registry,identifier,self.extension)
-            resolved_key=names
+            low_bridge = key.startswith('lobrdg') and key[6:].isdigit()
+            resolved_key=(names,low_bridge)
             if resolved_key in self.cache:
                 self.cache[key]=self.cache[resolved_key]
                 return self.cache[key]
@@ -47,7 +49,6 @@ class StockArt:
                         # Transparent one-pixel terminal padding is handled
                         # generically. Keep the earlier low-bridge literal-tail
                         # compatibility narrowly scoped pending raw samples.
-                        low_bridge = key.startswith('lobrdg') and key[6:].isdigit()
                         sprite=ShpParser(raw,self.palette,allow_rle_tail_pixel=low_bridge)
                         frames=sprite.frames
                         if sprite.rle_tail_pixels:
