@@ -15,6 +15,8 @@ class Building:
         self.width_tiles = width_tiles
         self.height_tiles = height_tiles
         self.current_frame = 0
+        self.simple_damage = False
+        self.producing = False
         self.pixel_offset_x = 0
         self.pixel_offset_y = 0
         self.animation_layers = list(animation_layers)
@@ -36,6 +38,14 @@ class Building:
             return True
         return False
 
+    def animation_track(self,index):
+        track=self.animation_layers[index]
+        if track.role=='production' and not self.producing:
+            return None
+        if track.role=='idle' and self.producing and any(t.role=='production' for t in self.animation_layers):
+            return None
+        return track.damaged if track.damaged is not None and self.health<self.max_health*.5 else track
+
     def update_art(self, dt):
         dt = max(0.0, dt)
         if self.is_constructing:
@@ -46,6 +56,10 @@ class Building:
             return
         self.animation_time += dt
         for index, track in enumerate(self.animation_layers):
+            track=self.animation_track(index)
+            if track is None:
+                self.animation_times[index]=0.0
+                continue
             if track.powered_light and not self.house_powered:
                 self.animation_times[index] = 0.0
             elif not track.powered or self.house_powered:
@@ -66,7 +80,8 @@ class Building:
             return self.buildup_frames[index]
         if self.shp is None or not self.shp.frames:
             return None
-        return self.shp.frames[self.current_frame % len(self.shp.frames)]
+        index = 1 if self.simple_damage and self.health < self.max_health*.5 and len(self.shp.frames)>1 else self.current_frame
+        return self.shp.frames[index % len(self.shp.frames)]
 
     def image_rect(self, map_system):
         image = self.current_image()
@@ -126,7 +141,8 @@ class Building:
     def draw_animation(self, surface, map_system, index):
         if self.is_constructing or not 0 <= index < len(self.animation_layers):
             return
-        track = self.animation_layers[index]
+        track = self.animation_track(index)
+        if track is None: return
         self._draw_layer(surface, track, self.anchor_screen(map_system),
                          self.animation_times[index])
 

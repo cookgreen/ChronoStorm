@@ -2,6 +2,22 @@
 from parsers.overlay_types import overlay_ids, overlay_identifier
 from parsers.shp_parser import ShpParser
 from collections import Counter
+from parsers.pal_parser import PalParser
+
+ORE_PALETTES={'tem':'temperat.pal','sno':'snow.pal','urb':'urban.pal','ubn':'urbann.pal','des':'desert.pal','lun':'lunar.pal'}
+
+
+def is_mineable(registry,identifier):
+    rules=getattr(registry,'rules',None)
+    return identifier.upper().startswith(('TIB','GEM')) or bool(rules and (rules.get_bool(identifier,'Tiberium',False) or rules.get_bool(identifier,'Gem',False)))
+
+
+def map_art_palettes(assets,extension,iso_palette):
+    name=ORE_PALETTES[extension]
+    raw=assets.get_file(name)
+    if raw and len(raw)>=768: return iso_palette,PalParser(raw).colors
+    print(f'Warning: missing ore palette {name}; using isometric palette provisionally')
+    return iso_palette,iso_palette
 
 def sprite_candidates(registry, identifier, extension):
     """Resolve Rules Image -> Art section -> Art Image -> theater filename.
@@ -30,15 +46,19 @@ def sprite_candidates(registry, identifier, extension):
 
 
 class StockArt:
-    def __init__(self,assets,registry,palette,extension):
+    def __init__(self,assets,registry,palette,extension,*,terrain_palette=None,ore_palette=None):
         self.assets=assets;self.registry=registry;self.palette=palette;self.extension=extension
         self.cache={}
+        self.terrain_palette=terrain_palette if terrain_palette is not None else palette
+        self.ore_palette=ore_palette if ore_palette is not None else self.terrain_palette
     def sprite(self,identifier):
         key=identifier.casefold()
         if key not in self.cache:
             names=sprite_candidates(self.registry,identifier,self.extension)
             low_bridge = key.startswith('lobrdg') and key[6:].isdigit()
-            resolved_key=(names,low_bridge)
+            ore=is_mineable(self.registry,identifier)
+            resolved_key=(names,low_bridge,ore)
+            palette=self.ore_palette if ore else self.terrain_palette
             if resolved_key in self.cache:
                 self.cache[key]=self.cache[resolved_key]
                 return self.cache[key]
@@ -49,7 +69,7 @@ class StockArt:
                         # Transparent one-pixel terminal padding is handled
                         # generically. Keep the earlier low-bridge literal-tail
                         # compatibility narrowly scoped pending raw samples.
-                        sprite=ShpParser(raw,self.palette,allow_rle_tail_pixel=low_bridge)
+                        sprite=ShpParser(raw,palette,allow_rle_tail_pixel=low_bridge)
                         frames=sprite.frames
                         if sprite.rle_tail_pixels:
                             print(f'SHP compatibility: {filename}: discarded one tail pixel on {sprite.rle_tail_pixels} rows')
@@ -78,9 +98,7 @@ class StockArt:
                 frame=data.overlay_frames.get(cell,0)
                 if not 0<=frame<len(frames): raise ValueError(f'overlay frame {frame} out of range (SHP frames={len(frames)}, index={index}, cell={cell})')
                 c=data.normalize(*cell)
-                is_ore=(self.registry.rules.get_bool(identifier,'Tiberium',False)
-                        or self.registry.rules.get_bool(identifier,'Gem',False)
-                        or identifier.upper().startswith(('TIB','GEM')))
+                is_ore=is_mineable(self.registry,identifier)
                 if is_ore: ore[c]=max(1,frame+1)*25
                 world.static_art.append((c,frames[frame],is_ore))
             except (ValueError,FileNotFoundError,IndexError) as exc: missing.append(f'{identifier}: {exc}')

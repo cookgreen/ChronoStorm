@@ -28,6 +28,14 @@
 
 ## Latest development milestones
 
+**Retail visual and interaction polish**
+
+- Restore theater unit palettes for VXLs, brighten ambient shading and project cached geometry shadows.
+- Select isometric palettes for map art and theater ore palettes for mineable overlays; share this logic with the validator.
+- Separate idle/production/damaged building animation states, omit unsupported action animations from idle rendering, and shorten placement buildup without changing the production queue.
+- Retry free refinery harvester spawning after completion; log blocked exits and asset errors. Support physical right-screen-edge scrolling alongside the viewport edge and mouse dragging.
+- These changes are approximations pending original-resource Windows visual acceptance; full bridge behavior and action-specific building animations are not yet implemented.
+
 **Retail overlay compatibility hotfix**
 
 - Resolve overlay and terrain-object resource names through Rules.ini `Image=` and the referenced Art.ini section before theater filename lookup. Retail aliases such as `BRIDGE1/BRIDGE2 -> BRIDGE` and `TIB2_01 -> TIB01` now share decoded artwork while preserving logical overlay IDs and mining behavior.

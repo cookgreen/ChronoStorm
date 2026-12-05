@@ -14,12 +14,13 @@ class UnitFactory:
         self.sprites = {}
 
     @staticmethod
-    def _voxel_palette(data, owner=None):
-        """Use the VXL's embedded palette, then apply the faction remap ramp."""
+    def _voxel_palette(data, owner=None, theater_palette=None):
+        """Retail models use the theater unit palette; embedded is a fallback."""
         model = Vxl(data)
         if not any(limb.voxels for limb in model.limbs):
             raise ValueError('VXL contains no renderable voxels')
-        return faction_palette(model.palette, owner) if owner else model.palette
+        palette = theater_palette if theater_palette is not None else model.palette
+        return faction_palette(palette, owner) if owner else palette
 
     def create(self, identifier, x, y, owner=None):
         spec = self.registry.get(identifier)
@@ -44,7 +45,7 @@ class UnitFactory:
                 # the Rules turret flag is not set. Keep its body model intact.
                 armed_harvester=spec.id.casefold()=='harv'
                 layered=spec.turret or armed_harvester
-                voxel_palette = self._voxel_palette(vxl, owner)
+                voxel_palette = self._voxel_palette(vxl, owner, self.palette)
                 self.sprites[key+'.vxl'+suffix] = sprite_from_voxel(vxl,hva,voxel_palette,
                     turret=part('tur') if layered else None,
                     barrel=part('barl') if layered else None,turret_offset=spec.turret_offset)

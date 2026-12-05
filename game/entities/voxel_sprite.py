@@ -14,6 +14,12 @@ def rotate(x,y,angle):
     return c*x-s*y,s*x+c*y
 
 
+def lit_rgb(rgb, normal_dot):
+    """Brighter ambient floor; retain directional contrast without crushing blacks."""
+    intensity = .76 + .24*max(0.0, min(1.0, normal_dot))
+    return tuple(min(255, round(c*intensity)) for c in rgb[:3])
+
+
 def surface_points(model):
     result=[]
     for limb in model.limbs:
@@ -60,6 +66,7 @@ class VoxelSprite:
             return self.cache[key]
         out=pygame.Surface((80,80),pygame.SRCALPHA)
         depth=[float('-inf')]*6400
+        shadow=pygame.Surface((80,80),pygame.SRCALPHA)
         for role,model,motion,limbs in self.parts:
             angle=(hull if role=='body' else turret)*pi/16
             offset=rotate(self.turret_offset,0,hull*pi/16) if role!='body' else (0,0)
@@ -80,6 +87,12 @@ class VoxelSprite:
                     X+=offset[0];Y+=offset[1]
                     d=Y+Z*.5
                     px=round(40+X*self.scale);py=round(45+(Y*.5-Z)*self.scale)
+                    # Project the actual rotated geometry onto a ground plane.
+                    # Keep the shadow aligned with the same cached frame/heading.
+                    sx=round(40+(X+max(0,Z)*.65)*self.scale)
+                    sy=round(45+(Y+max(0,Z)*.35)*.5*self.scale)
+                    size=max(1,min(4,round(self.scale)))
+                    pygame.draw.rect(shadow,(0,0,0,100),(sx-size//2,sy-size//2,size,size))
                     shade_key = (color, n)
                     rgb = shades.get(shade_key)
                     if rgb is None:
@@ -88,8 +101,7 @@ class VoxelSprite:
                             nx,nz=rotate(nx,nz,elevation*pi/24)
                         nx,ny=rotate(nx,ny,angle)
                         length=max(1e-6,sqrt(nx*nx+ny*ny+nz*nz))
-                        intensity=.5+.5*max(0,(-.4*nx-.5*ny+.768*nz)/length)
-                        rgb=tuple(min(255,round(c*intensity)) for c in self.palette[color][:3])
+                        rgb=lit_rgb(self.palette[color],(-.4*nx-.5*ny+.768*nz)/length)
                         shades[shade_key]=rgb
                     size=max(1,min(4,round(self.scale)))
                     for yy in range(max(0,py-size//2),min(80,py-size//2+size)):
@@ -98,6 +110,8 @@ class VoxelSprite:
                             if d>depth[i]:
                                 depth[i]=d
                                 out.set_at((xx,yy),rgb)
+        shadow.blit(out,(0,0))
+        out=shadow
         self.cache[key]=out
         if len(self.cache)>128: self.cache.popitem(last=False)
         return out

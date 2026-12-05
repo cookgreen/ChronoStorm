@@ -18,6 +18,8 @@ class BaseController:
         self.rally_points = {}
         self.repairs = {}
         self.transport = None
+        self.pending_harvesters = {}
+        self.harvester_retry = 0.0
         self.stock_options = False
         self.registry = None
         self.player = self.house(world.player_owner,country,credits)
@@ -40,6 +42,10 @@ class BaseController:
             powered = house.powered
             for building in house.buildings:
                 building.house_powered = powered
+                if hasattr(building,'producing'):
+                    category={'buildingtype':'building','infantrytype':'infantry','unittype':'vehicle'}.get(building.build_spec.factory.casefold())
+                    q=house.queues.get(category,())
+                    building.producing=bool(q and q[0].progress<1 and powered)
 
     def own_building(self, building, operational=False):
         return (building is not None
@@ -248,7 +254,7 @@ class BaseController:
                 building.start_buildup()
             self.world.add_building(building)
             if spec.refinery and self.stock_options:
-                self.spawn_refinery_harvester(house, building)
+                self.pending_harvesters[id(building)]=(house,building)
             return True
         if house.place(complete):
             if house is self.player:
@@ -259,28 +265,49 @@ class BaseController:
         return False
 
     def spawn_refinery_harvester(self, house, building):
-        """Original refinery comes with a free faction harvester; use a legal exit."""
+        """Try a legal footprint adjacent to the completed refinery."""
         from game.world.stock_scenario import PROFILES
         from game.world.stock_setup import faction_of
         profile=PROFILES.get(faction_of(house.name))
         if not profile: return False
-        cells=footprint((building.grid_x,building.grid_y),building.build_spec.foundation)
-        exits={(x+dx,y+dy) for x,y in cells for dx,dy in ((1,0),(-1,0),(0,1),(0,-1))}-cells
-        blocked=self.world.blocked_cells()|self.occupied()
-        for cell in sorted(exits):
-            if cell in blocked or not self.world.map.contains(cell): continue
-            try:
-                unit=self.create_unit(profile['harvester'],*cell)
-            except (KeyError,FileNotFoundError,ValueError,NotImplementedError) as exc:
-                self.message='Refinery harvester art failed: '+str(exc)
-                return False
-            used=footprint(cell,unit.movement.footprint)
-            if used&blocked or not all(self.world.map.contains(c) for c in used): continue
+        origin=(building.grid_x,building.grid_y)
+        try:
+            unit=self.create_unit(profile['harvester'],*origin)
             unit.owner=house.name
-            self.world.add_unit(unit)
-            return True
-        self.message='Refinery harvester exit blocked'
+            cells=footprint(origin,building.build_spec.foundation)
+            w,h=unit.movement.footprint
+            blocked=self.world.blocked_cells(unit)|self.occupied()
+            m=self.world.map
+            adjacent={(x+ox,y+oy) for x,y in cells for ox,oy in ((1,0),(-1,0),(0,1),(0,-1))}-cells
+            candidates={(x-dx,y-dy) for x,y in adjacent for dx in range(w) for dy in range(h)}
+            # Prefer the southern frontage, but accept any unblocked adjoining footprint.
+            for cell in sorted(candidates,key=lambda c:(-sum(c),c)):
+                used=footprint(cell,(w,h))
+                if used&blocked or not all(m.contains(c) for c in used): continue
+                if len({m.height_at(*c) for c in used})!=1: continue
+                unit=self.create_unit(profile['harvester'],*cell)
+                unit.owner=house.name
+                self.world.add_unit(unit)
+                print(f'Refinery harvester spawned: {house.name} {profile["harvester"]} at {cell}')
+                if house is self.player: self.message='Refinery harvester ready'
+                return True
+        except (KeyError,FileNotFoundError,ValueError,NotImplementedError) as exc:
+            if house is self.player: self.message='Refinery harvester art failed: '+str(exc)
+            print('Refinery harvester art failed: '+str(exc))
+            return False
+        if house is self.player: self.message='Refinery exit blocked; retrying'
         return False
+
+    def update_refinery_harvesters(self, dt):
+        self.harvester_retry-=max(0,dt)
+        if self.harvester_retry>0: return
+        self.harvester_retry=.75
+        live={id(b) for b in self.world.buildings if b.health>0}
+        for key,(house,b) in list(self.pending_harvesters.items()):
+            if key not in live:
+                del self.pending_harvesters[key]
+            elif not getattr(b,'is_constructing',False) and self.spawn_refinery_harvester(house,b):
+                del self.pending_harvesters[key]
 
     def spawn(self, house, spec):
         blocked = self.world.blocked_cells() | self.occupied()
@@ -314,6 +341,7 @@ class BaseController:
     def update(self, dt):
         self.sync()
         self.update_repairs(dt)
+        self.update_refinery_harvesters(dt)
         self.rally_points = {k: (b, c) for k, (b, c) in self.rally_points.items()
                              if self.own_building(b, operational=True)}
         for house in self.houses.values():

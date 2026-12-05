@@ -41,6 +41,8 @@ class AnimationTrack:
     powered: bool = True
     powered_light: bool = False
     layer: str = "ground"
+    role: str = "active"
+    damaged: object = None
 
     def frame_index(self, elapsed, total=None):
         count = len(self.frames) if total is None else min(len(self.frames), total)

@@ -3,7 +3,7 @@ from math import isfinite, hypot
 
 
 class CameraController:
-    def __init__(self, edge_margin=20, speed=620.0):
+    def __init__(self, edge_margin=32, speed=780.0):
         self.edge_margin = max(1, int(edge_margin))
         self.speed = float(speed)
         self.dragging = False
@@ -29,7 +29,8 @@ class CameraController:
         return bool(dx or dy)
 
     def scroll_delta(self, mouse, viewport, dt, ui_hovered=False,
-                     selection_dragging=False, key_vector=(0, 0)):
+                     selection_dragging=False, key_vector=(0, 0), *, screen_size=None,
+                     focused=True, pointer_pressed=False):
         """Return screen-space map offset delta; positive moves terrain right/down."""
         left, top, width, height = viewport
         right, bottom = left + width, top + height
@@ -40,11 +41,20 @@ class CameraController:
         length=max(1.0,hypot(kx,ky))
         dx = kx/length * self.speed * dt
         dy = ky/length * self.speed * dt
-        if self.dragging: return 0.0,0.0
+        if self.dragging or not focused: return 0.0,0.0
         if kx or ky: return dx,dy
-        if (ui_hovered or selection_dragging or self.dragging or
-                not (left <= mouse[0] < right and top <= mouse[1] < bottom)):
-            return dx, dy
+        if selection_dragging or pointer_pressed:
+            return dx,dy
+        # The physical right screen edge is outside the gameplay viewport
+        # because the sidebar occupies it. Permit that edge without scrolling
+        # when hovering normal production buttons.
+        physical_right = (screen_size is not None and
+                          screen_size[0]-self.edge_margin <= mouse[0] < screen_size[0]
+                          and top <= mouse[1] < bottom)
+        if physical_right:
+            return -self.speed*dt,0.0
+        if ui_hovered or not (left <= mouse[0] < right and top <= mouse[1] < bottom):
+            return dx,dy
 
         margin = min(self.edge_margin, max(1, width // 3), max(1, height // 3))
         x, y = mouse

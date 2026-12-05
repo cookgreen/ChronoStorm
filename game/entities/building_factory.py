@@ -1,5 +1,6 @@
 """Original-resource building art, buildup and Art.ini animation loading."""
 import struct
+from dataclasses import replace
 
 from game.entities.animation import AnimationTrack
 from game.entities.building import Building
@@ -52,12 +53,12 @@ class BuildingFactory:
         self.sprites = {}
         self.animations = {}
         self.buildups = {}
-        self.buildup_duration = 3.0
+        self.buildup_duration = 1.5
         if registry is not None:
             try:
                 minutes = float(registry.rules.section('General').get('builduptime', '.05'))
                 if minutes > 0:
-                    self.buildup_duration = minutes * 60.0
+                    self.buildup_duration = min(2.0, max(.6, minutes * 60.0))
             except (TypeError, ValueError):
                 pass
 
@@ -117,9 +118,9 @@ class BuildingFactory:
                 # The SHP parser has already paired the second-half shadow set.
                 self.buildups[cache_key] = tuple(sprite.frames)
             else:
-                # RA2 buildup artwork uses the first half as construction steps.
-                step_count = max(1, len(sprite.frames) // 2)
-                self.buildups[cache_key] = tuple(sprite.frames[:step_count])
+                # The decoder has not identified a shadow half: do not
+                # throw away potentially valid construction frames.
+                self.buildups[cache_key] = tuple(sprite.frames)
         return self.buildups[cache_key]
 
     def _load_active_animations(self, art_key, art, palette, owner):
@@ -129,41 +130,47 @@ class BuildingFactory:
 
         tracks = []
         seen = set()
-        for tag in ('idleanim', 'activeanim', 'activeanimtwo', 'activeanimthree', 'activeanimfour',
-                    'specialanim', 'specialanimtwo', 'superanim', 'superanimtwo', 'productionanim'):
+        # Special/super animations are action-specific, not idle decorations.
+        for tag in ('idleanim', 'activeanim', 'activeanimtwo', 'activeanimthree',
+                    'activeanimfour', 'productionanim'):
             anim = art.get(tag)
-            if not anim or anim.casefold() in seen:
+            if not anim or (tag,anim.casefold()) in seen:
                 continue
-            seen.add(anim.casefold())
-            anim_art = self.registry.art.section(anim)
-            image = (anim_art.get('image') or anim).strip()
-            sprite = self._load_sprite(image, palette, owner)
-            if sprite is None or not sprite.frames:
-                continue
-            start = max(0, self._integer(anim_art, 'start', 0))
-            end = self._integer(anim_art, 'end', len(sprite.frames) - 1)
-            loop_start = (self._integer(anim_art, 'loopstart')
-                          if 'loopstart' in anim_art else None)
-            loop_end = (self._integer(anim_art, 'loopend')
-                        if 'loopend' in anim_art else None)
-            loop_count = self._integer(anim_art, 'loopcount', 0)
-            rate = self._integer(anim_art, 'rate', 900)
-            tracks.append(AnimationTrack(
-                frames=tuple(sprite.frames),
-                start=start,
-                end=end,
-                loop_start=loop_start,
-                loop_end=loop_end,
-                loop_count=loop_count,
-                rate=rate,
-                offset_x=self._integer(art, tag + 'x', 0),
-                offset_y=self._integer(art, tag + 'y', 0),
-                z_adjust=self._integer(art, tag + 'zadjust', 0),
-                y_sort=self._integer(art, tag + 'ysort', 0),
-                powered=self._boolean(art, tag + 'powered', tag != 'idleanim'),
-                powered_light=self._boolean(art, tag + 'poweredlight', False),
-                layer=anim_art.get('layer', 'ground').casefold(),
-            ))
+            seen.add((tag,anim.casefold()))
+
+            def load_track(name, role):
+                anim_art = self.registry.art.section(name)
+                image = (anim_art.get('image') or name).strip()
+                sprite = self._load_sprite(image,palette,owner)
+                if sprite is None or not sprite.frames:
+                    return None
+                start = max(0,self._integer(anim_art,'start',0))
+                loop_start = self._integer(anim_art,'loopstart') if 'loopstart' in anim_art else None
+                # Retail LoopEnd is exclusive; the generic AnimationTrack uses inclusive indices.
+                loop_end = self._integer(anim_art,'loopend')-1 if 'loopend' in anim_art else None
+                end = self._integer(anim_art,'end',loop_end if loop_end is not None else start)
+                rate_ms = self._integer(anim_art,'rate',200)
+                rate = 60000/max(1,rate_ms) if rate_ms>0 else 0
+                return AnimationTrack(
+                    frames=tuple(sprite.frames),start=start,end=end,
+                    loop_start=loop_start,loop_end=loop_end,
+                    loop_count=self._integer(anim_art,'loopcount',0),rate=rate,
+                    offset_x=self._integer(art,tag+'x',0),
+                    offset_y=self._integer(art,tag+'y',0),
+                    z_adjust=self._integer(art,tag+'zadjust',0),
+                    y_sort=self._integer(art,tag+'ysort',0),
+                    powered=self._boolean(art,tag+'powered',tag!='idleanim'),
+                    powered_light=self._boolean(art,tag+'poweredlight',False),
+                    layer=anim_art.get('layer','ground').casefold(),role=role,
+                )
+
+            role = 'production' if tag=='productionanim' else 'idle' if tag=='idleanim' else 'active'
+            track=load_track(anim,role)
+            if track is not None:
+                damaged=art.get(tag+'damaged')
+                if damaged:
+                    track=replace(track,damaged=load_track(damaged,role))
+                tracks.append(track)
         self.animations[cache_key] = tuple(tracks)
         return self.animations[cache_key]
 
@@ -182,10 +189,8 @@ class BuildingFactory:
             raise FileNotFoundError('Building art: ' + ', '.join(self._theater_names(image)))
 
         buildup_frames = self._load_buildup(art, palette, owner) if self.registry else ()
-        buildup_duration = self.buildup_duration
-        if (art.get('theater', 'no').casefold() == 'yes'
-                and art.get('demandloadbuildup', 'no').casefold() != 'yes'):
-            buildup_duration = 5.0
+        # Separate queue build time from the short placement animation.
+        buildup_duration = min(self.buildup_duration, max(.45,len(buildup_frames)/18.0))
 
         tracks = self._load_active_animations(art_key, art, palette, owner) if self.registry else ()
         building = Building(
@@ -202,6 +207,7 @@ class BuildingFactory:
             else:
                 print(f'Missing building bib: {identifier}: {bib_name}')
         building.bib_offset = (self._integer(art, 'bibx', 0), self._integer(art, 'biby', 0))
+        building.simple_damage = self._boolean(art,'simpledamage',True)
         building.build_spec = spec
         building.owner = owner
         if type_info:

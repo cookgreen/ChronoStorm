@@ -101,7 +101,7 @@ def run(args, audit, report):
     from game.entities.building_factory import BuildingFactory, catalog
     from game.entities.unit_factory import UnitFactory
     from game.world.terrain import TerrainAtlas, THEATERS
-    from game.world.stock_art import StockArt, sprite_candidates
+    from game.world.stock_art import StockArt, sprite_candidates, map_art_palettes
     from game.world.economy import footprint
     from game.world.stock_setup import valid_starts
     from parsers.map_parser import MapData
@@ -174,7 +174,9 @@ def run(args, audit, report):
                 else:
                     for index,sub in sorted({(t.index,t.subtile) for t in data.tiles.values()}):
                         audit.check('map_TMP',f'{ref}:{index}/{sub}',lambda i=index,s=sub:atlas.cell(i,s))
-                    static=StockArt(assets,registry,pal,THEATERS[data.theater][1])
+                    ext=THEATERS[data.theater][1]
+                    terrain_pal,ore_pal=map_art_palettes(assets,ext,atlas.palette)
+                    static=StockArt(assets,registry,pal,ext,terrain_palette=terrain_pal,ore_palette=ore_pal)
                     world=SimpleNamespace(static_art=[])
                     ok_art,result=audit.check('map_overlay_scan',ref,lambda:static.attach(world,data))
                     if ok_art:

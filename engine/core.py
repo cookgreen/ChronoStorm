@@ -23,7 +23,7 @@ from parsers.mix_parser import MixParser
 from engine.asset_manager import AssetManager
 from engine.resource_layout import mount_install
 from game.world.stock_scenario import PROFILES, flat_terrain, seed_side, StockAI
-from game.world.stock_art import StockArt
+from game.world.stock_art import StockArt, map_art_palettes
 from game.world.terrain import THEATERS
 from game.world.visibility import Intelligence
 from game.world.transport import Transport
@@ -98,7 +98,8 @@ class EngineCore:
         world=World(data.rows,data.cols,None)
         world.map.attach_terrain(data,atlas)
         self.game_world=world
-        stock_art=StockArt(self.assets,self.type_registry,self.unit_pal,ext)
+        terrain_pal,ore_pal=map_art_palettes(self.assets,ext,atlas.palette)
+        stock_art=StockArt(self.assets,self.type_registry,self.unit_pal,ext,terrain_palette=terrain_pal,ore_palette=ore_pal)
         ore={}
         if self.map_data:
             ore,missing=stock_art.attach(world,data)
@@ -370,7 +371,10 @@ class EngineCore:
                     int(keys[pygame.K_UP])-int(keys[pygame.K_DOWN]))
         viewport=self.viewport_rect()
         dx,dy=self.camera.scroll_delta(mouse_pos,viewport,dt,is_ui_hovered,
-                                       self.drag_start is not None,key_vector)
+                                       self.drag_start is not None,key_vector,
+                                       screen_size=self.screen.get_size(),
+                                       focused=pygame.mouse.get_focused(),
+                                       pointer_pressed=any(pygame.mouse.get_pressed()))
         if dx or dy:
             self.game_world.map.pan(dx,dy,viewport.size)
         if self.result=='playing':
