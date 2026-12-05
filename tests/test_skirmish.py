@@ -50,7 +50,7 @@ class WorldFixture:
     def add_unit(self,u):
         self.units.append(u)
 
-    def blocked_cells(self):
+    def blocked_cells(self, unit=None):
         return set().union(*(footprint((b.grid_x,b.grid_y),b.build_spec.foundation) for b in self.buildings))
 
 
