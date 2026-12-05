@@ -28,6 +28,10 @@
 
 ## Latest development milestones
 
+**Civilian building art lookup hotfix**
+
+- Building body loading now respects theater filename extensions and NewTheater variants, distinguishes missing/invalid/transparent frames and reports each attempted file. Nonselectable insignificant neutral props may reuse the exact same object's alternate-theater sprite or its first visible frame, with diagnostic logging. No placeholder art is added. Original CASIN01W visual validation remains pending.
+
 **Retail visual and interaction polish**
 
 - Restore theater unit palettes for VXLs, brighten ambient shading and project cached geometry shadows.

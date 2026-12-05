@@ -62,34 +62,87 @@ class BuildingFactory:
             except (TypeError, ValueError):
                 pass
 
-    def _theater_names(self, image):
-        key = image.lower().removesuffix('.shp')
-        letter = {
-            'TEMPERATE':'t', 'SNOW':'a', 'URBAN':'u',
-            'NEWURBAN':'n', 'DESERT':'d', 'LUNAR':'l'
-        }.get(self.theater, 't')
-        if len(key) > 2 and key[1] == 'a':
-            return (key[0] + letter + key[2:], key[0] + 'g' + key[2:], key)
-        return (key,)
+    def _sprite_names(self, image, art=None, alternate=False):
+        """Resolve SHP theater letters and theater-extension sprite files."""
+        letters={'TEMPERATE':'t','SNOW':'a','URBAN':'u','NEWURBAN':'n','DESERT':'d','LUNAR':'l'}
+        extensions={'TEMPERATE':'tem','SNOW':'sno','URBAN':'urb','NEWURBAN':'ubn','DESERT':'des','LUNAR':'lun'}
+        ext=extensions.get(self.theater,'tem')
+        key=image.strip().lower()
+        if art is None:
+            art=self.registry.art.section(key.removesuffix('.shp')) if self.registry else {}
+        explicit=next((suffix for suffix in ('.shp','.tem','.sno','.urb','.ubn','.des','.lun') if key.endswith(suffix)),None)
+        if explicit: key=key[:-len(explicit)]
+        new=self._boolean(art,'newtheater',len(key)>2 and key[1]=='a')
+        old=self._boolean(art,'theater')
+        names=[]
+        if explicit: names.append(key+explicit)
+        if new and len(key)>2:
+            names.extend((key[0]+letters.get(self.theater,'t')+key[2:]+'.shp',
+                          key[0]+'g'+key[2:]+'.shp'))
+        if old: names.append(key+'.'+ext)
+        names.append(key+'.shp')
+        # Original filename with the current theater extension is also a
+        # useful compatibility candidate, without changing the object identity.
+        names.append(key+'.'+ext)
+        if alternate and new and len(key)>2:
+            # Only decorative neutral props may borrow the identical
+            # object's other-theater art, never another object or direction.
+            for letter in ('t','a','u','n','d','l'):
+                names.append(key[0]+letter+key[2:]+'.shp')
+        return tuple(dict.fromkeys(names))
 
-    def _load_sprite(self, image, palette, owner):
+    def _theater_names(self, image):
+        return tuple(name.removesuffix('.shp') for name in self._sprite_names(image))
+
+    def _load_sprite(self, image, palette, owner, art=None, alternate=False, require_body=False):
         if not image:
             return None
-        key = image.lower().removesuffix('.shp')
-        cache_key = (key, owner.casefold())
-        if cache_key not in self.sprites:
-            names = self._theater_names(key)
-            data = next((d for name in names if (d := self.assets.get_file(name + '.shp'))), None)
-            if data is None:
-                self.sprites[cache_key] = None
-            else:
-                try:
-                    self.sprites[cache_key] = ShpParser(data, palette)
-                except (ValueError, IndexError, EOFError, struct.error) as exc:
-                    if self.strict:
-                        raise ValueError(f'Invalid SHP art {image}: {exc}') from exc
-                    self.sprites[cache_key] = None
-        return self.sprites[cache_key]
+        names=self._sprite_names(image,art,alternate)
+        cache_key=(names,owner.casefold(),require_body)
+        if cache_key in self.sprites:
+            return self.sprites[cache_key]
+        problems=[]
+        for filename in names:
+            data=self.assets.get_file(filename)
+            if not data:
+                problems.append(filename+': missing')
+                continue
+            try:
+                sprite=ShpParser(data,palette)
+            except (ValueError,IndexError,EOFError,struct.error) as exc:
+                problems.append(f'{filename}: invalid SHP ({exc})')
+                continue
+            if not sprite.frames:
+                problems.append(filename+': no decoded frames')
+                continue
+            if require_body and not sprite.frames[0].get_bounding_rect().width:
+                # A decorative prop may have an unused empty first frame.
+                # Recover only from its own visible frames, not a substitute.
+                if alternate:
+                    visible=next((i for i,frame in enumerate(sprite.frames)
+                                  if frame.get_bounding_rect().width),None)
+                    if visible is not None:
+                        sprite.body_start=visible
+                        print(f'Building art compatibility: {image}: {filename} first visible frame {visible}')
+                    else:
+                        problems.append(filename+': all frames transparent')
+                        continue
+                else:
+                    problems.append(filename+': first frame transparent')
+                    continue
+            if filename!=names[0]:
+                print(f'Building art fallback: {image} -> {filename}')
+            self.sprites[cache_key]=sprite
+            return sprite
+        if self.strict and require_body:
+            message='Building art '+image+' ['+self.theater+']: '+'; '.join(problems)
+            if any('invalid SHP' in error or 'transparent' in error or 'no decoded' in error for error in problems):
+                raise ValueError(message)
+            raise FileNotFoundError(message)
+        if self.strict and any('invalid SHP' in error for error in problems):
+            raise ValueError('Invalid optional SHP art '+image+': '+'; '.join(problems))
+        self.sprites[cache_key]=None
+        return None
 
     @staticmethod
     def _integer(section, key, default=0):
@@ -184,9 +237,11 @@ class BuildingFactory:
         art = self.registry.art.section(art_key) if self.registry else {}
         palette = faction_palette(self.palette, owner)
 
-        body = self._load_sprite(image, palette, owner)
-        if self.strict and (body is None or not body.frames or not body.frames[0].get_bounding_rect().width):
-            raise FileNotFoundError('Building art: ' + ', '.join(self._theater_names(image)))
+        rules=self.registry.rules.section(identifier) if self.registry else {}
+        decorative=(owner.casefold() in ('neutral','special') and
+                    self._boolean(rules,'insignificant') and
+                    not self._boolean(rules,'selectable',True))
+        body=self._load_sprite(image,palette,owner,art,decorative,require_body=True)
 
         buildup_frames = self._load_buildup(art, palette, owner) if self.registry else ()
         # Separate queue build time from the short placement animation.
@@ -207,7 +262,9 @@ class BuildingFactory:
             else:
                 print(f'Missing building bib: {identifier}: {bib_name}')
         building.bib_offset = (self._integer(art, 'bibx', 0), self._integer(art, 'biby', 0))
-        building.simple_damage = self._boolean(art,'simpledamage',True)
+        if body is not None:
+            building.current_frame=getattr(body,'body_start',0)
+        building.simple_damage = self._boolean(art,'simpledamage',True) and not decorative
         building.build_spec = spec
         building.owner = owner
         if type_info:
