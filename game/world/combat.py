@@ -115,7 +115,8 @@ def damage_for(weapon, armor):
 
 
 def available_weapons(unit, target):
-    return [w for w in unit.weapons if w.projectile.ground
+    airborne = bool(getattr(target, "is_airborne", False))
+    return [w for w in unit.weapons if (w.projectile.air if airborne else w.projectile.ground)
             and w.range >= w.minimum_range and damage_for(w,target.armor)>0]
 
 
@@ -132,16 +133,19 @@ class Shot:
 
 def combat_step(units, dt, allies=(), buildings=(), can_see=None):
     """One simulation step. Damage resolves together so mutual kills work."""
+    if not isfinite(dt) or dt < 0:
+        return []
     live = [u for u in units if u.health > 0]
     targets = live + [b for b in buildings if b.health > 0]
     can_see = can_see or (lambda owner,target: True)
     pending = []
+    live_ids = {id(t) for t in targets}
     # Neutral scenery cannot be attacked under the current hostility rules.
     hostile_targets=[v for v in targets if v.owner.casefold() not in ('neutral','special','')]
     for u in live:
         u.cooldown = max(0.0, u.cooldown-max(0,dt))
         target = u.attack_target
-        if target not in targets or (target is not None and (not hostile(u,target,allies) or not can_see(u.owner,target))):
+        if id(target) not in live_ids or (target is not None and (not hostile(u,target,allies) or not can_see(u.owner,target) or not available_weapons(u,target))):
             u.attack_target = target = None
         if u.movement.path or u.cooldown > 1e-9 or not u.weapons:
             continue

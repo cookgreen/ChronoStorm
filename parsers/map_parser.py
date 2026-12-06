@@ -2,10 +2,12 @@
 from dataclasses import dataclass
 from pathlib import Path
 import struct
+from parsers.map_cells import (CELL_COUNT, EMPTY_OVERLAY, OverlayLayers,
+                              cell_index, decode_cell, in_map_diamond, world_center)
 from parsers.ini_parser import IniParser
 from parsers.map_pack import decode_pack, lzo_decode, lcw_decode
 
-RECORD = struct.Struct('<HHIBBB')
+RECORD = struct.Struct('<hhIBBB')
 CLEAR_TILE_SENTINEL = 0xffff
 
 
@@ -45,29 +47,43 @@ class MapData:
         section = self.ini.section('IsoMapPack5')
         if not section:
             raise ValueError('Map has no IsoMapPack5; implicit flat maps are not supported yet')
+        self.diagnostics = []
         raw = decode_pack(section, lzo)
+        self.iso_trailer = b''
         if len(raw) % RECORD.size == 4 and raw[-4:] == bytes(4):
+            self.iso_trailer = raw[-4:]
             raw = raw[:-4]
         if len(raw) % RECORD.size:
             raise ValueError('Incomplete IsoMapPack5 record')
         self.tiles = {}
+        self.serialized_tiles = {}
+        self.duplicate_tiles = 0
         for values in RECORD.iter_unpack(raw):
             x, y, index, subtile, height, ice = values
+            cell = (x, y)
+            cell_index(*cell)
+            if cell in self.tiles:
+                self.duplicate_tiles += 1
+            self.serialized_tiles[cell] = (index, subtile)
             index, subtile = terrain_reference(index, subtile)
             tile = Tile(x, y, index, subtile, height, ice)
-            if tile.x >= 512 or tile.y >= 512:
-                raise ValueError('Cell outside supported 512x512 coordinate space')
             self.tiles[tile.x, tile.y] = tile
         if not self.tiles:
             raise ValueError('Empty map terrain')
         self.origin = (min(x for x,y in self.tiles), min(y for x,y in self.tiles))
         self.cols = max(x for x,y in self.tiles)-self.origin[0]+1
         self.rows = max(y for x,y in self.tiles)-self.origin[1]+1
+        if self.duplicate_tiles:
+            self.diagnostics.append(f'{self.duplicate_tiles} duplicate terrain records (last wins)')
         self.waypoints = {}
         for k,v in self.ini.section('Waypoints').items():
             try:
-                self.waypoints[int(k)] = self.decode_cell(int(v))
+                number, value = int(k), int(v)
+                if not 0 <= number <= 100 or value == 0:
+                    raise ValueError('Waypoint outside stock range or unset')
+                self.waypoints[number] = self.decode_cell(value)
             except ValueError:
+                self.diagnostics.append(f'Ignored waypoint {k}={v}')
                 continue
         self.placements = []
         for kind in ('Infantry', 'Units', 'Structures', 'Aircraft'):
@@ -86,8 +102,17 @@ class MapData:
                 self.terrain_objects[self.decode_cell(int(cell))] = identifier
             except ValueError:
                 continue
+        self.overlay_planes = OverlayLayers(self._read_overlay_plane('OverlayPack'),
+                                            self._read_overlay_plane('OverlayDataPack'))
+        # Preserve legacy dictionaries for StockArt and retail validator.
         self.overlays = self.overlay_layer('OverlayPack')
         self.overlay_frames = self.overlay_layer('OverlayDataPack')
+        if (self.overlay_planes.types is None) != (self.overlay_planes.data is None):
+            self.diagnostics.append('Only one overlay plane is present; absent type/data reads as FF/00')
+        outside_tiles = self.overlay_planes.nonempty_count() - sum(
+            v != EMPTY_OVERLAY for v in self.overlays.values())
+        if outside_tiles:
+            self.diagnostics.append(f'{outside_tiles} nonempty overlay cells outside loaded terrain')
 
     def rectangle(self, key, default=None):
         text = self.ini.get_string('Map', key)
@@ -100,19 +125,36 @@ class MapData:
 
     @staticmethod
     def decode_cell(value):
-        return value % 1000, value // 1000
+        return decode_cell(value)
 
     def normalize(self, x, y):
         return x-self.origin[0], y-self.origin[1]
 
-    def overlay_layer(self, name):
+    def denormalize(self, x, y):
+        return x+self.origin[0], y+self.origin[1]
+
+    def raw_cell_center(self, x, y):
+        return world_center(x, y)
+
+    def inside_map_diamond(self, x, y):
+        cell_index(x, y)
+        return in_map_diamond(x, y, self.size[2], self.size[3])
+
+    def overlay_at(self, x, y):
+        return self.overlay_planes.at(x, y)
+
+    def _read_overlay_plane(self, name):
         section = self.ini.section(name)
         if not section:
-            return {}
-        raw = decode_pack(section, lcw_decode, 512*512)
-        if len(raw) != 512*512:
+            return None
+        raw = decode_pack(section, lcw_decode, CELL_COUNT)
+        if len(raw) != CELL_COUNT:
             raise ValueError(f'{name}: expected 512x512 bytes')
-        return {cell: raw[cell[0]+512*cell[1]] for cell in self.tiles}
+        return raw
+
+    def overlay_layer(self, name):
+        plane = {'OverlayPack': 'types', 'OverlayDataPack': 'data'}[name]
+        return self.overlay_planes.project(self.tiles, plane)
 
     @classmethod
     def from_file(cls, path):

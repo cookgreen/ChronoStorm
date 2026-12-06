@@ -75,4 +75,13 @@ class Button(Widget):
                     text_surf=pygame.transform.smoothscale(text_surf,(max(1,self.absolute_rect.width-4),text_surf.get_height()))
                 surface.blit(text_surf, text_surf.get_rect(center=self.absolute_rect.center))
         
+        if getattr(self,'queue_count',0):
+            rect=self.absolute_rect
+            label=self.font.render(str(self.queue_count),True,(255,255,255))
+            bg=label.get_rect(topright=(rect.right-2,rect.top+2)).inflate(4,2)
+            pygame.draw.rect(surface,(18,18,24),bg)
+            surface.blit(label,label.get_rect(center=bg.center))
+        if hasattr(self,'production_status') and self.icon is None and self.progress:
+            rect=self.absolute_rect
+            pygame.draw.rect(surface,(80,230,100),(rect.x,rect.bottom-4,int(rect.width*self.progress),4))
         super().draw(surface)

@@ -39,6 +39,7 @@ class SpritePickingTests(unittest.TestCase):
 
     def test_voxel_miss_does_not_request_raster(self):
         canvas = pygame.Surface((80, 80), pygame.SRCALPHA)
+        canvas.fill((200,200,200,255))
         sprite = SimpleNamespace(frames=[canvas], image=Mock(return_value=canvas))
         unit = Unit(sprite, 5, 5)
         self.assertFalse(unit.hit_test((0, 0), self.map))
@@ -49,6 +50,7 @@ class SpritePickingTests(unittest.TestCase):
     def test_shp_pick_uses_current_frame_dimensions(self):
         small = pygame.Surface((10, 10), pygame.SRCALPHA)
         large = pygame.Surface((40, 40), pygame.SRCALPHA)
+        large.fill((200,200,200,255))
         unit = Unit(SimpleNamespace(frames=[small, large]), 5, 5)
         unit.current_frame = 1
         x, y = unit.screen_position(self.map)

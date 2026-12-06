@@ -4,7 +4,7 @@ from math import hypot
 from time import perf_counter
 from game.world.combat import combat_step, hostile, available_weapons, in_range, distance, target_distance
 from game.world.map import IsometricMap
-from game.world.formation import choose_slot, occupied_cells, segment_clear, anchor_blocked, footprint_segment_clear
+from game.world.formation import choose_slot, occupied_cells, segment_clear, anchor_blocked, footprint_segment_clear, footprint_cells
 
 class World:
     def __init__(self, rows, cols, tile_shp, offset_x=0, offset_y=100):
@@ -26,6 +26,7 @@ class World:
         self.timings={}
         self._path_budget=2
         self.control_groups={}
+        self.debug_markers=True
 
     def add_unit(self, unit):
         from game.world.stock_setup import owner_color
@@ -90,7 +91,8 @@ class World:
                 return cell
             for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
                 nxt = x+dx,y+dy
-                if nxt not in visited and nxt not in blocked and self.map.contains(nxt):
+                if (nxt not in visited and nxt not in blocked and self.map.contains(nxt)
+                        and getattr(self.map,'step_allowed',lambda *a:True)(unit,cell,nxt)):
                     visited.add(nxt)
                     queue.append(nxt)
         return None
@@ -174,13 +176,16 @@ class World:
         for unit in selected:
             m = unit.movement
             start = m.path[0] if (m.x, m.y) != m.cell and m.path else m.cell
-            blocked = self.blocked_cells(unit)
-            reserved = self.occupied_by_others(unit)
-            reserved.update(other.goal for other in self.units
-                            if other is not unit and other.goal is not None)
+            occupied = self.occupied_by_others(unit)
+            blocked = self.blocked_cells(unit) | occupied
+            reserved = set(occupied)
+            for other in self.units:
+                if other is not unit and other.goal is not None and other.health>0:
+                    reserved.update(footprint_cells(other.goal,other.movement.footprint))
             slot = choose_slot(start, target, self.map.cols, self.map.rows,
                                anchor_blocked(blocked,self.map.cols,self.map.rows,unit.movement.footprint),
-                               anchor_blocked(reserved,self.map.cols,self.map.rows,unit.movement.footprint))
+                               anchor_blocked(reserved,self.map.cols,self.map.rows,unit.movement.footprint),
+                               can_step=getattr(self.map,'bridge_gate',lambda unit:None)(unit))
             if slot is not None:
                 if unit.move_to(slot, self.map, blocked):
                     unit.attack_target = None
@@ -213,7 +218,8 @@ class World:
                 unit.move_to(unit.goal, self.map, terrain | building_cells | self.occupied_by_others(unit))
                 unit.wait_time = 0.0
             def can_enter(start, end):
-                return footprint_segment_clear(start,end,unit.movement.footprint,self.map.cols,self.map.rows,terrain,building_cells,reservations)
+                return (getattr(self.map,'step_allowed',lambda *a:True)(unit,start,end)
+                        and footprint_segment_clear(start,end,unit.movement.footprint,self.map.cols,self.map.rows,terrain,building_cells,reservations))
             unit.update(dt, self.map, can_enter)
             reservations.update(occupied_cells(unit.movement))
         t2=perf_counter()
@@ -243,10 +249,8 @@ class World:
     def animation_depth(building, track):
         """Apply Art.ini YSort/ZAdjust offsets (256 leptons per map cell)."""
         base = World.draw_depth(building)
-        offset = (track.y_sort - track.z_adjust) / 256.0
-        # Positive YSort explicitly moves the animation in front on an exact tie.
-        tie_break = 0.0001 if track.y_sort > 0 else -0.0001 if track.y_sort < 0 else 0.0
-        return base + offset + tie_break
+        from game.entities.building_geometry import animation_depth_offset
+        return base + animation_depth_offset(track)
 
     def draw(self, surface):
         self.map.draw_terrain(surface, self.visibility)
@@ -259,7 +263,7 @@ class World:
         if self.map.contains(self.hovered_grid) and (
                 self.visibility is None or self.hovered_grid in self.visibility.visible):
             hx, hy = self.hovered_grid
-            sx, sy = self.map.grid_to_screen(hx, hy)
+            sx, sy = getattr(self.map,"deck_screen",lambda c:self.map.grid_to_screen(*c))((hx,hy))
             points = [(sx, sy-self.map.tile_height/2),
                       (sx+self.map.tile_width/2, sy),
                       (sx, sy+self.map.tile_height/2),
@@ -283,17 +287,23 @@ class World:
                 continue
             add(sum(cell), 0, 'static', (cell, frame))
 
-        for building in self.buildings:
-            if self.visibility is not None and not self.controllable(building) and not self.visibility.sees(building):
-                continue
-            base = self.draw_depth(building)
+        visible_buildings = [b for b in self.buildings
+                             if self.visibility is None or self.controllable(b) or self.visibility.sees(b)]
+        # Bibs are ground artwork. Paint them before vertical objects so that
+        # an adjacent unit cannot be covered by a later building's ground apron.
+        for building in sorted(visible_buildings,key=self.draw_depth):
             if building.bib_image is not None and not building.is_constructing:
-                add(base - 0.5, 1, 'bib', building)
+                building.draw_bib(surface,self.map)
+        for building in visible_buildings:
+            base = self.draw_depth(building)
             add(base, 2, 'building', building)
             if not building.is_constructing:
                 for index, track in enumerate(building.animation_layers):
-                    add(self.animation_depth(building, track), 3, 'animation',
-                        (building, index))
+                    if hasattr(building, 'animation_track'):
+                        track = building.animation_track(index)
+                    if track is not None:
+                        add(self.animation_depth(building, track), 3, 'animation',
+                            (building, index))
 
         for unit in self.units:
             if self.visibility is not None and not self.controllable(unit) and not self.visibility.sees(unit):
@@ -305,14 +315,12 @@ class World:
                 cell, frame = payload
                 sx, sy = self.map.grid_to_screen(*cell)
                 surface.blit(frame, frame.get_rect(midbottom=(sx, sy+15)))
-            elif kind == 'bib':
-                payload.draw_bib(surface, self.map)
             elif kind == 'building':
                 building = payload
                 building.draw_body(surface, self.map)
                 rect = building.image_rect(self.map)
                 image = building.current_image()
-                if rect is not None and image is not None:
+                if rect is not None and image is not None and (self.debug_markers or building.health < building.max_health or (building.grid_x<=self.hovered_grid[0]<building.grid_x+building.width_tiles and building.grid_y<=self.hovered_grid[1]<building.grid_y+building.height_tiles)):
                     bounds = image.get_bounding_rect(min_alpha=1).move(rect.x, rect.y)
                     ratio = max(0, min(1, building.health/max(1, building.max_health)))
                     bar = pygame.Rect(bounds.centerx-20, bounds.top-6, 40, 4)
@@ -325,6 +333,8 @@ class World:
             else:
                 unit = payload
                 unit.draw(surface, self.map)
+                if not self.debug_markers:
+                    continue
                 sx, sy = unit.screen_position(self.map)
                 if self.controllable(unit):
                     color = (65,180,255)

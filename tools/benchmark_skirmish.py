@@ -11,6 +11,11 @@ from game.skirmish_demo import create_match
 from game.world.skirmish import SkirmishAI,match_result
 from game.world.skirmish_state import MatchSettings
 
+def render_frame(surface, world):
+    """Clear the target exactly as the interactive demo does."""
+    surface.fill((23, 34, 28))
+    world.draw(surface)
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--steps',type=int,default=2400)
@@ -28,10 +33,10 @@ def main():
             economy.update(.05)
             for ai in ais: ai.update(.05)
             peak=max(peak,len(world.units))
-            if ticks%20==0: world.draw(surface)
+            if ticks%20==0: render_frame(surface, world)
             result=match_result(world,'Player','Computer')
             if result!='playing': break
-        world.draw(surface)
+        render_frame(surface, world)
         if args.screenshot: pygame.image.save(surface,args.screenshot)
         seconds=perf_counter()-started
         print(json.dumps(dict(simulated_seconds=ticks*.05,wall_seconds=round(seconds,3),

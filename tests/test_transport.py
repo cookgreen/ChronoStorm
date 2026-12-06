@@ -83,10 +83,10 @@ class TransportTests(unittest.TestCase):
         self.assertIs(transport.reservations[dock], unit)
 
     def test_harvester_unloads_at_its_reserved_dock(self):
-        unit = FakeUnit(cell=(6, 5), cargo=100)
+        unit = FakeUnit(cell=(7, 5), cargo=100)
         economy = FakeEconomy(unit)
         transport = Transport(economy)
-        transport.reservations[(6, 5)] = unit
+        transport.reservations[(7, 5)] = unit
         transport.update(.5)
         self.assertEqual(unit.cargo, 0)
         self.assertEqual(economy.house_state.credits, 100)

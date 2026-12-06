@@ -31,6 +31,10 @@ class BuildingArtLookupTests(unittest.TestCase):
         with patch('game.entities.building_factory.ShpParser',return_value=SimpleNamespace(frames=[self.visible])):
             self.assertIs(self.factory.create('YARD',0,0,'Soviet').current_image(),self.visible)
 
+    def test_explicit_newtheater_preserves_priority(self):
+        names=self.factory._sprite_names('YARD', {'theater':'yes','newtheater':'yes'})
+        self.assertEqual(names[:3],('yurd.shp','ygrd.shp','yard.urb'))
+
     def test_neutral_prop_can_reuse_exact_other_theater_art(self):
         self.files['ctsin01w.shp']=b'fixture'
         with patch('game.entities.building_factory.ShpParser',return_value=SimpleNamespace(frames=[self.visible])):

@@ -200,3 +200,7 @@ Contributions, format research, reproducible bug reports and performance profile
 ## License
 
 ChronoStorm source code is distributed under the [MIT License](LICENSE).
+
+## RB12 release candidate
+
+See [RB12 integration and verified limitations](README_RB12.md) for the latest integrated build.

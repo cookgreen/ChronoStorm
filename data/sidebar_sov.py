@@ -5,6 +5,7 @@ import io
 from game.ui.panel import Panel
 from game.ui.button import Button
 from parsers.shp_parser import ShpParser
+from game.ui.production_sidebar import initialize, refresh
 
 class UIScript:
     def __init__(self, ui_manager, root_widget):
@@ -71,20 +72,7 @@ class UIScript:
             
             main_sidebar.add_child(tile_panel)
 
-        # Eight original-art production slots followed by queue controls.
-        row_height=50
-        for i in range(8):
-            button=Button('Production'+str(i),16+(i%2)*70,start_y+(i//2)*row_height+2,64,46,'')
-            button.preserve_icon_aspect=True
-            button.on_click=lambda index=i:self.production_clicked(index)
-            main_sidebar.add_child(button)
-            self.production_buttons.append(button)
-        self.control_buttons=[]
-        for i,label in enumerate(('Place building','Cancel build','Cancel inf','Cancel vehicle')):
-            button=Button('Control'+str(i),16,start_y+4*row_height+i*23,138,22,label)
-            button.on_click=lambda index=i:self.production_clicked(8+index)
-            main_sidebar.add_child(button)
-            self.control_buttons.append(button)
+        initialize(self,main_sidebar,start_y,end_y,Button)
         self.cameos={}
         from game.ui.power_meter import PowerMeter
         meter=PowerMeter('PowerMeter',3,start_y+4,9,max(1,available_height-8))
@@ -140,24 +128,8 @@ class UIScript:
         if self.lbl_credit:
             self.lbl_credit.text_color = ((130, 200, 255) if faction_of(game_state.player.name) == 'Allied'
                                           else (255, 190, 120))
-        if self.production_buttons:
-            options = game_state.options()
-            self.option_ids = [s.id if s else None for s in options]
-            for i,button in enumerate(self.production_buttons):
-                spec=options[i] if i<len(options) else None
-                button.text=f'{spec.id} ${spec.cost}' if spec else 'Unavailable'
-                button.icon=self.cameo(spec) if spec else None
-                button.disabled=spec is None or bool(game_state.player.eligibility(spec))
-                button.progress=game_state.player.queues[spec.category][0].progress if spec and game_state.player.queues[spec.category] and game_state.player.queues[spec.category][0].spec.id==spec.id else 0
-            bq = game_state.player.queues['building']
-            iq = game_state.player.queues['infantry']
-            self.control_buttons[0].text = ('Place '+bq[0].spec.id if game_state.player.ready_building() else
-                f'Build {int(bq[0].progress*100)}%' if bq else 'Place building')
-            self.control_buttons[1].text = f'Cancel build ({len(bq)})'
-            self.control_buttons[2].text = f'Cancel inf ({len(iq)})' + (f' {int(iq[0].progress*100)}%' if iq else '')
-            vq=game_state.player.queues['vehicle']
-            self.control_buttons[3].text=f'Cancel vehicle ({len(vq)})'
-        
+        if hasattr(self,'production_model'):
+            refresh(self,game_state)
         self.radar_panel.update(dt)
         
         # 1. 动态刷新金钱显示

@@ -1,4 +1,6 @@
 import pygame
+from game.entities.building_geometry import animation_depth_offset, elapsed_delta
+from game.entities.sprite_geometry import body_pixel_at
 
 
 class Building:
@@ -7,6 +9,7 @@ class Building:
         self.shp = shp_parser
         self.owner = "Neutral"
         self.build_spec = None
+        self.art_metadata = None
         self.max_health = 400
         self.health = self.max_health
         self.armor = "wood"
@@ -36,6 +39,8 @@ class Building:
             self.is_constructing = True
             self.construction_elapsed = 0.0
             self.animation_time = 0.0
+            self.animation_times = [0.0 for _ in self.animation_layers]
+            self._last_tracks = [None for _ in self.animation_layers]
             return True
         return False
 
@@ -48,7 +53,7 @@ class Building:
         return track.damaged if track.damaged is not None and self.health<self.max_health*.5 else track
 
     def update_art(self, dt):
-        dt = max(0.0, dt)
+        dt = elapsed_delta(dt)
         if self.is_constructing:
             self.construction_elapsed += dt
             if self.construction_elapsed >= self.buildup_duration:
@@ -102,13 +107,9 @@ class Building:
         image = self.current_image()
         if rect is None or image is None:
             return False
-        if not rect.collidepoint(pos):
-            return False
-        # The bounding rectangle may contain transparent gaps between visible
-        # pixels. Keep the foundation selectable, but test the actual art above it.
-        pixel = image.get_at((int(pos[0] - rect.x), int(pos[1] - rect.y)))
-        key = image.get_colorkey()
-        return pixel.a > 0 and (key is None or pixel[:3] != key[:3])
+        # Keep the foundation selectable, but reject transparent gaps and
+        # shadow-only pixels outside that footprint.
+        return body_pixel_at(image, rect, pos)
 
     def _draw_layer(self, surface, track, anchor, elapsed):
         if track.powered_light and not self.house_powered:
@@ -130,7 +131,8 @@ class Building:
 
     def draw_body(self, surface, map_system):
         """Draw the main structure only; active animations are world-sorted."""
-        if self.shp is None or not self.shp.frames:
+        image = self.current_image()
+        if image is None:
             for x in range(self.grid_x, self.grid_x + self.width_tiles):
                 for y in range(self.grid_y, self.grid_y + self.height_tiles):
                     sx, sy = map_system.grid_to_screen(x, y)
@@ -138,9 +140,7 @@ class Building:
                     pygame.draw.polygon(surface, (95, 95, 105), points)
                     pygame.draw.polygon(surface, (180, 180, 195), points, 1)
             return
-        image = self.current_image()
-        if image is not None:
-            surface.blit(image, image.get_rect(midbottom=self.anchor_screen(map_system)))
+        surface.blit(image, image.get_rect(midbottom=self.anchor_screen(map_system)))
 
     def draw_animation(self, surface, map_system, index):
         if self.is_constructing or not 0 <= index < len(self.animation_layers):
@@ -156,12 +156,10 @@ class Building:
             self.draw_body(surface, map_system)
             return
         self.draw_bib(surface, map_system)
-        behind = sorted((i for i,t in enumerate(self.animation_layers) if t.z_adjust > 0),
-                        key=lambda i:(self.animation_layers[i].z_adjust,
-                                      self.animation_layers[i].y_sort))
-        front = sorted((i for i,t in enumerate(self.animation_layers) if t.z_adjust <= 0),
-                       key=lambda i:(self.animation_layers[i].z_adjust,
-                                     self.animation_layers[i].y_sort))
+        active = [(animation_depth_offset(track), i) for i in range(len(self.animation_layers))
+                  if (track := self.animation_track(i)) is not None]
+        behind = [i for depth, i in sorted(active) if depth < 0]
+        front = [i for depth, i in sorted(active) if depth >= 0]
         for index in behind:
             self.draw_animation(surface, map_system, index)
         self.draw_body(surface, map_system)

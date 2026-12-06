@@ -39,6 +39,7 @@ class TerrainAtlas:
         self.palette = []
         self.templates = {}
         self.surfaces = {}
+        self.radar_colors = {}
         try:
             ini_name, ext, pal_name = THEATERS[theater]
             candidates = [ini_name]
@@ -99,3 +100,14 @@ class TerrainAtlas:
                     extra.set_at((i%w,i//w), self.palette[value])
         self.surfaces[key] = base, extra, cell.extra_offset
         return self.surfaces[key]
+
+    def radar_color(self,index,sub):
+        """Sample actual TMP palette colors, not a claim of native radar colors."""
+        key=terrain_reference(index,sub)
+        if key not in self.radar_colors:
+            cell=self.cell(*key)
+            if cell is None or not cell.pixels:
+                return (0,0,0)
+            colors=[self.palette[i] for i in cell.pixels[::9]]
+            self.radar_colors[key]=tuple(sum(c[k] for c in colors)//len(colors) for k in range(3))
+        return self.radar_colors[key]

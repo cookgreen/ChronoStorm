@@ -84,7 +84,7 @@ class StockArt:
             else: raise FileNotFoundError(' / '.join(names))
         return self.cache[key]
     def attach(self,world,data):
-        ore={};missing=[]
+        ore={};missing=[];bridge_overlays={}
         counts=Counter()
         overlay_types=overlay_ids(self.registry.rules)
         for cell,index in data.overlays.items():
@@ -96,8 +96,19 @@ class StockArt:
             try:
                 frames=self.sprite(identifier)
                 frame=data.overlay_frames.get(cell,0)
-                if not 0<=frame<len(frames): raise ValueError(f'overlay frame {frame} out of range (SHP frames={len(frames)}, index={index}, cell={cell})')
+                if not 0<=frame<len(frames):
+                    # Two retail maps store nonzero overlay data for single-frame
+                    # crates. Preserve the map byte; resolve only the visual frame.
+                    rules=getattr(self.registry,'rules',None)
+                    if (len(frames)==1 and identifier.casefold() in ('crate','wcrate')
+                            and rules is not None and rules.get_bool(identifier,'Crate',False)):
+                        print(f'Overlay art compatibility: {identifier} at {cell}: raw data {frame}, render frame 0')
+                        frame=0
+                    else:
+                        raise ValueError(f'overlay frame {frame} out of range (SHP frames={len(frames)}, index={index}, cell={cell})')
                 c=data.normalize(*cell)
+                if identifier.upper() in ('BRIDGE1','BRIDGE2'):
+                    bridge_overlays[c]=(identifier,frame)
                 is_ore=is_mineable(self.registry,identifier)
                 if is_ore: ore[c]=max(1,frame+1)*25
                 world.static_art.append((c,frames[frame],is_ore))
@@ -106,6 +117,8 @@ class StockArt:
             if cell not in data.tiles: continue
             try: world.static_art.append((data.normalize(*cell),self.sprite(identifier)[0],False))
             except (ValueError,FileNotFoundError,IndexError) as exc: missing.append(f'{identifier}: {exc}')
+        if hasattr(getattr(world,'map',None),'configure_bridges'):
+            world.map.configure_bridges(bridge_overlays)
         print('Map overlay counts: '+', '.join(f'{k}={v}' for k,v in counts.most_common()))
         print(f'Mineable ore recognized: {len(ore)} cells / {sum(ore.values())} units')
         return ore,sorted(set(missing))

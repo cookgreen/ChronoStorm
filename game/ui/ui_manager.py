@@ -2,7 +2,7 @@ import xml.etree.ElementTree as ET
 import io
 import os
 import pygame
-import importlib
+import importlib.util
 
 from game.ui.panel import Panel
 from game.ui.animated_panel import AnimatedPanel
@@ -188,6 +188,18 @@ class UIManager:
                 or any(contains(child) for child in widget.children)
             )
         return any(contains(widget) for widget in self.root_widgets)
+
+    def cancel_pointer(self):
+        """Clear captured press state after focus loss or opening a modal."""
+        def reset(widget):
+            if hasattr(widget,'is_pressed'):
+                widget.is_pressed = False
+            if hasattr(widget,'is_hovered'):
+                widget.is_hovered = False
+            for child in widget.children:
+                reset(child)
+        for widget in self.root_widgets:
+            reset(widget)
 
     def handle_event(self, event, mouse_pos):
         for widget in reversed(self.root_widgets):

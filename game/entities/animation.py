@@ -1,5 +1,6 @@
 """Configurable SHP sequences; invalid ranges fall back to idle."""
 from dataclasses import dataclass
+from math import isfinite
 
 
 @dataclass(frozen=True)
@@ -50,9 +51,9 @@ class AnimationTrack:
             return None
         start = max(0, min(count - 1, self.start))
         end = count - 1 if self.end is None else max(start, min(count - 1, self.end))
-        if self.rate <= 0:
+        if not isfinite(self.rate) or self.rate <= 0:
             return start
-        steps = max(0, int(max(0.0, elapsed) * self.rate / 60.0))
+        steps = max(0, int(max(0.0, elapsed) * self.rate / 60.0)) if isfinite(elapsed) else 0
         if self.loop_start is None or self.loop_end is None:
             return min(end, start + steps)
 
@@ -68,7 +69,8 @@ class AnimationTrack:
         total_loop_steps = cycle_length * (self.loop_count + 1)
         if cycle_steps < total_loop_steps:
             return loop_start + cycle_steps % cycle_length
-        return end
+        # After finite loops, play the remaining outro instead of skipping it.
+        return min(end, loop_end + 1 + cycle_steps - total_loop_steps)
 
     def image_at(self, elapsed):
         index = self.frame_index(elapsed)
