@@ -85,6 +85,16 @@ class EngineCore:
             raw=self.assets.read_map_reference(map_path) if map_path.startswith('mix:') else (source.read_bytes() if source.is_file() else self.assets.get_file(map_path))
             if not raw: raise FileNotFoundError(map_path)
             self.map_data=MapData(raw)
+        from hashlib import sha256
+        from dataclasses import asdict
+        import json
+        self.checkpoint_identity = dict(
+            edition=edition, setup=asdict(setup), stock_skirmish=self.stock_skirmish,
+            map_sha256=sha256(raw if self.map_data else b'ChronoStorm flat arena v1').hexdigest(),
+            rules_art_sha256=sha256(json.dumps([self.type_registry.rules.sections,
+                self.type_registry.art.sections],ensure_ascii=False,
+                separators=(',',':')).encode('utf-8')).hexdigest())
+        self.stock_save_path = 'saves/stock.json'
         theater=self.map_data.theater if self.map_data else 'TEMPERATE'
         ext=THEATERS[theater][1]
         def palette(name):
@@ -271,6 +281,16 @@ class EngineCore:
                 self.sidebar_ui.cancel_pointer()
                 self.debug_ui.cancel_pointer()
                 continue
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_F5 and self.match is not None:
+                from game.world.retail_checkpoint import save_engine
+                try:
+                    save_engine(self.stock_save_path,self)
+                    self.game_state.message = 'Checkpoint saved: '+str(self.stock_save_path)
+                    print(self.game_state.message)
+                except (OSError,ValueError,KeyError,TypeError) as exc:
+                    self.game_state.message = 'Checkpoint failed: '+str(exc)
+                    print(self.game_state.message)
+                continue
             if self.match is not None:
                 if self.match.choices():
                     self.match_overlay.event(event, self.screen.get_size(), self.match)
@@ -311,9 +331,11 @@ class EngineCore:
                 elif viewport.collidepoint(pos) and not self.debug_ui.contains_point(pos):
                     if self.game_state.placing or self.game_state.action_mode:
                         self.game_state.cancel_action()
-                    elif self.game_world.command_at(pos):
-                        u=next((u for u in self.game_world.units if u.selected and u.unit_type),None)
-                        if u: self.audio.play(self.type_registry.rules.get_string(u.unit_type.id,'VoiceMove'))
+                    else:
+                        target=self.game_world.enemy_at(pos)
+                        if self.game_world.command_at(pos):
+                            from engine.stock_audio import command_voice_event
+                            self.audio.play(command_voice_event(self.game_world,self.type_registry.rules,target))
                 self.right_drag_start=None
                 self.right_dragging=False
                 continue
@@ -378,6 +400,9 @@ class EngineCore:
                     rect = self.selection_rect(pos)
                     if max(rect.width, rect.height) >= 5:
                         self.game_world.select_rect(rect, self.drag_additive)
+                        u=next((u for u in self.game_world.units if u.selected and u.unit_type
+                                and self.game_world.controllable(u)),None)
+                        if u: self.audio.play(self.type_registry.rules.get_string(u.unit_type.id,'VoiceSelect'))
                     else:
                         u=self.game_world.select_at(pos, self.drag_additive)
                         if u and u.unit_type: self.audio.play(self.type_registry.rules.get_string(u.unit_type.id,'VoiceSelect'))

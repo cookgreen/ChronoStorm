@@ -26,6 +26,12 @@ def run_stock_session(args, setup, engine_factory, lobby=stock_lobby):
         engine = engine_factory(map_path=args.map_path,edition=args.edition,asset_dir=args.assets,
             stock_skirmish=args.stock_skirmish,credits=setup.credits,music=args.music,setup=setup)
         try:
+            if hasattr(args,'stock_save_path'):
+                engine.stock_save_path=args.stock_save_path
+            if getattr(args,'load_stock',None):
+                from game.world.retail_checkpoint import load, restore
+                restore(engine,load(args.load_stock))
+                args.load_stock=None
             action = engine.run()
         finally:
             engine.close()
@@ -61,7 +67,12 @@ def main():
     parser.add_argument('--difficulty',choices=['easy','normal','hard'],default='normal')
     parser.add_argument('--ore',type=int,default=400,help='Ore per deposit in skirmish')
     parser.add_argument('--save-path',default='saves/skirmish.json')
+    parser.add_argument('--stock-save-path',default='saves/stock.json',
+                        help='Retail checkpoint destination (F5)')
+    parser.add_argument('--load-stock',help='Restore a retail checkpoint using the same --map and --assets')
     args = parser.parse_args()
+    if args.load_stock and (args.skirmish or args.menu or args.list_maps or args.map_menu):
+        parser.error('--load-stock requires direct retail map or flat-arena mode')
     setup=None
     if args.list_maps or args.map_menu or (args.menu and args.stock_skirmish):
         from engine.map_catalog import load_catalog
@@ -106,8 +117,16 @@ def main():
         print("Initializing ChronoStorm Engine...")
         from game.world.stock_setup import StockSetup
         try:
-            setup=setup or StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty)
-        except ValueError as exc: parser.error(str(exc))
+            if args.load_stock:
+                from game.world.retail_checkpoint import load
+                identity=load(args.load_stock)['identity']
+                setup=StockSetup(**identity['setup'])
+                if args.edition!=identity['edition']:
+                    raise ValueError('Select the checkpoint edition with --edition')
+                args.stock_skirmish=identity['stock_skirmish']
+            else:
+                setup=setup or StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty)
+        except (ValueError,OSError,KeyError,TypeError) as exc: parser.error(str(exc))
         run_stock_session(args,setup,EngineCore)
 
 

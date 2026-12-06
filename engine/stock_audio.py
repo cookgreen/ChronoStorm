@@ -96,3 +96,15 @@ class StockAudio:
             pygame.mixer.music.play(-1)
             return True
         except (pygame.error,ValueError): return False
+
+
+def command_voice_event(world,rules,target=None):
+    """Choose a voice cue from the accepted selection/attack state."""
+    selected=[u for u in world.units if u.selected and u.unit_type
+              and world.controllable(u)]
+    if not selected:
+        return ''
+    attacking=next((u for u in selected if target is not None and u.attack_target is target),None)
+    unit=attacking or selected[0]
+    return rules.get_string(unit.unit_type.id,'VoiceAttack' if attacking else 'VoiceMove',
+                            rules.get_string(unit.unit_type.id,'VoiceMove'))
