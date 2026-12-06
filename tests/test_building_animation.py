@@ -25,7 +25,8 @@ class AnimationTrackTests(unittest.TestCase):
         )
         self.assertEqual(track.frame_index(0), 0)
         self.assertEqual(track.frame_index(1), 1)
-        self.assertEqual(track.frame_index(3), 4)
+        # RB03 deliberately plays the outro instead of skipping directly to End.
+        self.assertEqual([track.frame_index(t) for t in (2, 3, 4, 5)], [2, 3, 4, 4])
 
     def test_art_rate_is_frames_per_minute(self):
         track = AnimationTrack(frames=(0, 1, 2, 3), rate=300)

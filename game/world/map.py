@@ -1,5 +1,9 @@
 import pygame
 import math
+from game.world.bridges import BridgeDecks
+from game.world.isometric import (project_ground, inverse_ground, depth_key,
+    nearest_cell, pick_ground, extend_art_bounds, candidate_box, ground_bounds,
+    clamp_camera)
 
 
 class IsometricMap:
@@ -21,6 +25,10 @@ class IsometricMap:
         self._terrain_cache_key = None
         self._terrain_cache = None
         self._static_regions = {}
+        self._art_bounds = (-30,-15,30,15)
+        self.soft_shroud = False
+        self.bridges = BridgeDecks()
+        self._bridge_ground_blocked = None
 
     def attach_terrain(self, data, atlas):
         self.rows, self.cols = data.rows, data.cols
@@ -32,8 +40,10 @@ class IsometricMap:
         self.land_types.clear()
         self._static_regions.clear()
         if hasattr(self,'_bounds'): del self._bounds
-        self.heights = tuple(sorted({tile.height for tile in self.tiles.values()}))
-        self.draw_order = sorted(self.tiles, key=lambda c: (sum(c), c[0]))
+        self.heights = tuple(sorted({tile.height for tile in self.tiles.values()})) or (0,)
+        self._art_bounds = (-30,-15,30,15)
+        seen_art = set()
+        self.draw_order = sorted(self.tiles, key=depth_key)
         self.terrain_blocked = {(x,y) for x in range(self.cols) for y in range(self.rows)
                                 if (x,y) not in self.tiles}
         for cell, tile in self.tiles.items():
@@ -41,16 +51,74 @@ class IsometricMap:
                 info = atlas.cell(tile.index, tile.subtile)
             except (ValueError, FileNotFoundError) as exc:
                 raise ValueError(f'Terrain at normalized cell {cell}, tile={tile.index}, subtile={tile.subtile}: {exc}') from exc
+            art_key = (tile.index,tile.subtile)
+            if art_key not in seen_art:
+                self._art_bounds = extend_art_bounds(self._art_bounds,info)
+                seen_art.add(art_key)
             if info is not None: self.land_types[cell]=info.land
             if info is None or info.land in (7,8,9,15):
                 self.terrain_blocked.add(cell)
         self.static_blocked = {data.normalize(*c) for c in data.terrain_objects if c in data.tiles}
         self.terrain_blocked.update(self.static_blocked)
+        self.bridges = BridgeDecks()
+        self._bridge_ground_blocked = None
+
+    def configure_bridges(self, overlays):
+        """Keep raw terrain heights intact; infer only validated intact road decks."""
+        if self.tiles is None:
+            return
+        self.bridges = BridgeDecks.infer(overlays,
+            {cell:t.height for cell,t in self.tiles.items()}, self.land_types,
+            self.terrain_blocked)
+        self.terrain_blocked.update(self.bridges.cells)
+        self.terrain_blocked.update(self.bridges.unresolved)
+        self._bridge_ground_blocked = (
+            (self.terrain_blocked - self.bridges.cells.keys()) | self.static_blocked)
+        self._static_regions.clear()
+
+    def bridge_gate(self, unit):
+        speed=getattr(getattr(unit,'unit_type',None),'speed_type','track')
+        size=getattr(getattr(unit,'movement',None),'footprint',(1,1))
+        if (self.bridges.cells and size==(1,1) and speed not in ('float','hover','amphibious')):
+            return self.bridges.allows
+        return None
+
+    def step_allowed(self, unit, start, end):
+        gate=self.bridge_gate(unit)
+        if gate is None:
+            return True
+        if not gate(start,end):
+            return False
+        if start[0]!=end[0] and start[1]!=end[1]:
+            a,b=(end[0],start[1]),(start[0],end[1])
+            return gate(start,a) and gate(start,b) and gate(a,end) and gate(b,end)
+        return True
+
+    def deck_screen(self, cell):
+        return project_ground(*cell,self.bridges.height(cell,self.height_at(*cell)),
+                              (self.offset_x,self.offset_y))
+
+    def unit_screen_position(self,unit):
+        m=unit.movement
+        start=m.cell
+        if m.path:
+            end=m.path[0]
+            if start in self.bridges.cells or end in self.bridges.cells:
+                length=math.hypot(end[0]-start[0],end[1]-start[1])
+                fraction=min(1.,math.hypot(m.x-start[0],m.y-start[1])/length) if length else 0.
+                h1=self.bridges.height(start,self.height_at(*start))
+                h2=self.bridges.height(end,self.height_at(*end))
+                return project_ground(m.x,m.y,h1+(h2-h1)*fraction,(self.offset_x,self.offset_y))
+        if start in self.bridges.cells:
+            return project_ground(m.x,m.y,self.bridges.cells[start],(self.offset_x,self.offset_y))
+        return self.grid_to_screen(m.x,m.y)
 
     def blocked_for(self, unit):
         speed=getattr(getattr(unit,'unit_type',None),'speed_type','track')
         # Prototype categories; exact Westwood terrain/locomotor mapping needs stock tests.
         if speed not in ('float','hover','amphibious'):
+            if self.bridge_gate(unit) is not None:
+                return self._bridge_ground_blocked
             return self.terrain_blocked
         water={c for c,land in self.land_types.items() if land==7}
         if speed=='float':
@@ -67,7 +135,7 @@ class IsometricMap:
         key=(speed,size)
         if key not in self._static_regions:
             blocked=anchor_blocked(self.blocked_for(unit),self.cols,self.rows,size)
-            self._static_regions[key]=component_labels(self.tiles,blocked)
+            self._static_regions[key]=component_labels(self.tiles,blocked,can_step=self.bridge_gate(unit))
         return self._static_regions[key]
 
     def can_reach_static(self,unit,start,goal):
@@ -92,50 +160,50 @@ class IsometricMap:
         return weighted/total if total else 0
 
     def grid_to_screen(self, grid_x, grid_y):
-        screen_x = (grid_x-grid_y)*30+self.offset_x
-        screen_y = (grid_x+grid_y)*15+self.offset_y-self.height_at(grid_x,grid_y)*15
-        return screen_x, screen_y
+        return project_ground(grid_x,grid_y,self.height_at(grid_x,grid_y),
+                              (self.offset_x,self.offset_y))
+
+    def ground_hit(self, screen_x, screen_y):
+        if self.tiles is None:
+            return None
+        return pick_ground(self.tiles,self.heights,screen_x,screen_y,
+                           (self.offset_x,self.offset_y))
 
     def screen_to_grid(self, screen_x, screen_y):
-        adj_x = screen_x-self.offset_x
-        adj_y = screen_y-self.offset_y
+        if not (math.isfinite(screen_x) and math.isfinite(screen_y)):
+            return (-1,-1)
         if self.tiles is None:
-            return (math.floor((adj_x/30+adj_y/15)/2+0.5),
-                    math.floor((adj_y/15-adj_x/30)/2+0.5))
-        candidates = []
-        for h in self.heights:
-            x = math.floor((adj_x/30+adj_y/15+h)/2+0.5)
-            y = math.floor((adj_y/15-adj_x/30+h)/2+0.5)
-            tile = self.tiles.get((x,y))
-            if tile is None or tile.height != h:
-                continue
-            sx, sy = self.grid_to_screen(x,y)
-            if abs(screen_x-sx)/30+abs(screen_y-sy)/15 <= 1.000001:
-                candidates.append((x,y))
-        return max(candidates, key=lambda c:(sum(c),c[0])) if candidates else (-1,-1)
+            return nearest_cell(*inverse_ground(screen_x,screen_y,0,
+                                (self.offset_x,self.offset_y)))
+        # Prefer the validated visible deck surface over the lower TMP.
+        deck_hits=[]
+        for level in set(self.bridges.cells.values()):
+            x,y=inverse_ground(screen_x,screen_y,level,(self.offset_x,self.offset_y))
+            c=nearest_cell(x,y)
+            if self.bridges.cells.get(c)==level and abs(x-c[0])<=.5 and abs(y-c[1])<=.5:
+                deck_hits.append(c)
+        if deck_hits:
+            return max(deck_hits,key=depth_key)
+        hit = self.ground_hit(screen_x,screen_y)
+        return hit.cell if hit is not None else (-1,-1)
 
     def contains(self, cell):
         x,y = cell
         return 0 <= x < self.cols and 0 <= y < self.rows and (self.tiles is None or cell in self.tiles)
 
     def pan(self, dx, dy, viewport):
+        if not all(math.isfinite(v) for v in (dx,dy,*viewport)):
+            return
+        if min(viewport)<=0:
+            return
         if self.tiles is None:
             self.offset_x += dx
             self.offset_y += dy
             return
         if not hasattr(self, '_bounds'):
-            coords = [(30*(x-y), 15*(x+y-t.height)) for (x,y),t in self.tiles.items()]
-            self._bounds = (min(x for x,y in coords)-30, min(y for x,y in coords)-15,
-                            max(x for x,y in coords)+30, max(y for x,y in coords)+15)
-        left, top, right, bottom = self._bounds
-
-        def clamp(offset, delta, low, high, extent):
-            # Center the viewport on any playable map edge, even on narrow maps.
-            # This intentionally allows shroud/void at the viewport margins.
-            return max(extent/2-high, min(extent/2-low, offset+delta))
-
-        self.offset_x = clamp(self.offset_x,dx,left,right,viewport[0])
-        self.offset_y = clamp(self.offset_y,dy,top,bottom,viewport[1])
+            self._bounds = ground_bounds(self.tiles)
+        self.offset_x,self.offset_y = clamp_camera(
+            (self.offset_x,self.offset_y),(dx,dy),viewport,self._bounds)
 
     def center_on(self, cell, viewport):
         sx,sy = self.grid_to_screen(*cell)
@@ -144,24 +212,13 @@ class IsometricMap:
     def _visible_cells(self, viewport, margin=240):
         if self.tiles is None:
             return [(x,y) for x in range(self.cols) for y in range(self.rows)]
-        corners=((viewport.left-margin,viewport.top-margin),
-                 (viewport.right+margin,viewport.top-margin),
-                 (viewport.right+margin,viewport.bottom+margin),
-                 (viewport.left-margin,viewport.bottom+margin))
-        xs=[];ys=[]
-        for sx,sy in corners:
-            ax=(sx-self.offset_x)/30.0
-            ay=(sy-self.offset_y)/15.0
-            for height in self.heights or (0,):
-                xs.append((ax+ay+height)/2.0)
-                ys.append((ay-ax+height)/2.0)
-        min_x=max(0,math.floor(min(xs))-2)
-        max_x=min(self.cols-1,math.ceil(max(xs))+2)
-        min_y=max(0,math.floor(min(ys))-2)
-        max_y=min(self.rows-1,math.ceil(max(ys))+2)
+        min_x,min_y,max_x,max_y = candidate_box(
+            (viewport.left,viewport.top,viewport.right,viewport.bottom),
+            self.cols,self.rows,self.heights,(self.offset_x,self.offset_y),
+            self._art_bounds,margin)
         cells=[(x,y) for x in range(min_x,max_x+1)
                for y in range(min_y,max_y+1) if (x,y) in self.tiles]
-        return sorted(cells,key=lambda c:(sum(c),c[0]))
+        return sorted(cells,key=depth_key)
 
     def draw_terrain(self, surface, visibility=None):
         if self.tiles is None:
@@ -176,10 +233,13 @@ class IsometricMap:
             fog_key=(frozenset(visibility.visible),frozenset(visibility.explored))
         # Use the exact projection offsets: rounding a cache key while drawing with
         # fractional coordinates can shift sprites relative to the cached terrain.
-        key=(surface.get_size(),self.offset_x,self.offset_y,fog_key)
+        key=(surface.get_size(),self.offset_x,self.offset_y,fog_key,self.soft_shroud)
         if key!=self._terrain_cache_key:
             layer=pygame.Surface(surface.get_size(),pygame.SRCALPHA)
             self._draw_terrain(layer,visibility)
+            if self.soft_shroud and visibility is not None:
+                from game.world.shroud import feather_known
+                feather_known(layer)
             self._terrain_cache=layer
             self._terrain_cache_key=key
         surface.blit(self._terrain_cache,(0,0))

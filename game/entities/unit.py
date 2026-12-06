@@ -3,6 +3,8 @@ import math
 from game.world.movement import GridMovement
 from game.world.formation import anchor_blocked
 from game.entities.animation import Sequence
+from game.entities.sprite_geometry import body_pixel_at
+from game.entities.mobile_art import finite_dt, infantry_state, resolve_sequence, map_to_facing16
 
 
 def voxel_heading_from_grid(dx, dy, tile_width=60, tile_height=30, forward_offset=0):
@@ -57,6 +59,12 @@ class Unit:
         self.fire_time = 0.0
         self.current_frame = self.ready_sequence.frame(0, 0, len(self.shp.frames))
         self.facing = 0
+        self.map_facing = None
+        self.serialized_facing16 = None
+        self.map_subcell = None
+        self.prone = False
+        self.animation_state = "Ready"
+        self.mobile_art = getattr(unit_type,"mobile_art",None)
         self.walk_sequence = walk_sequence
         self.animation_time = 0.0
         self.wait_time = 0.0
@@ -87,7 +95,8 @@ class Unit:
             return False
         blocked = map_system.blocked_for(self) | set(blocked) if hasattr(map_system,'blocked_for') else set(blocked)
         blocked = anchor_blocked(blocked,map_system.cols,map_system.rows,self.movement.footprint)
-        accepted = self.movement.order(goal, map_system.cols, map_system.rows, blocked)
+        gate=getattr(map_system,'bridge_gate',lambda unit:None)(self)
+        accepted = self.movement.order(goal, map_system.cols, map_system.rows, blocked,can_step=gate)
         if accepted:
             self.goal = goal
             self.wait_time = 0.0
@@ -104,6 +113,11 @@ class Unit:
             m.path.clear()
         self.goal = None
 
+    def retain_map_orientation(self, subcell, facing):
+        self.map_subcell = subcell
+        self.map_facing = facing
+        self.serialized_facing16 = map_to_facing16(facing) if facing is not None else None
+
     def face_target(self, target):
         dx, dy = target.grid_x-self.grid_x, target.grid_y-self.grid_y
         if dx or dy:
@@ -116,7 +130,9 @@ class Unit:
             self.current_frame = self.ready_sequence.frame(self.facing, 0, len(self.shp.frames))
 
     def update(self, dt, map_system, can_enter=None):
+        dt = finite_dt(dt)
         previous = (self.grid_x, self.grid_y)
+        had_path = bool(self.movement.path)
         self.movement.update(dt, can_enter)
         self.fire_time = max(0.0, self.fire_time-max(0,dt))
         moving = previous != (self.grid_x, self.grid_y)
@@ -129,27 +145,41 @@ class Unit:
             if facing is not None:
                 self.facing = facing
         if hasattr(self.shp,'image'):
-            if self.movement.path:
+            # GridMovement already applies angular velocity. Use its heading
+            # directly instead of applying a second lagging visual turn.
+            # Include the last update even after the final path cell is popped.
+            if had_path or moving:
                 if self.movement.turn_rate:
                     radians = math.radians(self.movement.heading)
                     dx, dy = math.cos(radians), math.sin(radians)
                 target = voxel_heading_from_grid(dx, dy, map_system.tile_width, map_system.tile_height)
                 if target is not None:
-                    turn_rate = max(1, getattr(self.unit_type,'turn_rate',5)) * 2.0
-                    self.hull_heading = approach_heading(self.hull_heading, target, turn_rate*max(0,dt))
+                    self.hull_heading = float(target)
             if self.attack_target is None:
                 self.turret_heading = self.hull_heading
             if moving or self.fire_time>0 or getattr(self,'docking',False):
                 self.voxel_time += max(0,dt)
-        self.animation_time = self.animation_time + max(0, dt) if moving else 0.0
+        state = infantry_state(moving, self.fire_time > 0, self.prone)
+        changed = state != self.animation_state
+        self.animation_state = state
+        self.animation_time = 0.0 if changed else self.animation_time + dt
+        total = len(self.shp.frames)
         sequence = self.walk_sequence if moving and self.walk_sequence else self.ready_sequence
-        self.current_frame = sequence.frame(self.facing, self.animation_time, len(self.shp.frames))
         if not moving and self.fire_time > 0 and self.fire_sequence:
-            elapsed = self.fire_sequence.count/self.fire_sequence.fps-self.fire_time
-            self.current_frame = self.fire_sequence.frame(self.facing, elapsed, len(self.shp.frames))
+            sequence = self.fire_sequence
+        metadata = self.mobile_art
+        if metadata:
+            sequence = resolve_sequence(metadata.sequences,state,total) or sequence
+            if metadata.vehicle_art and not hasattr(self.shp,'image'):
+                frame = metadata.vehicle_art.frame(self.facing,self.animation_time,moving,total)
+                if frame is not None:
+                    self.current_frame = frame
+                    return
+        self.current_frame = sequence.frame(self.facing,self.animation_time,total)
 
     def screen_position(self, map_system):
-        x, y = map_system.grid_to_screen(self.grid_x, self.grid_y)
+        project=getattr(map_system,'unit_screen_position',None)
+        x,y=project(self) if project is not None else map_system.grid_to_screen(self.grid_x,self.grid_y)
         return x + self.pixel_offset_x, y + self.pixel_offset_y
 
     def sprite_image(self):
@@ -181,7 +211,8 @@ class Unit:
         rect = probe.get_rect(midbottom=(x, y + map_system.tile_height // 2))
         if not rect.collidepoint(pos):
             return False
-        return self.sprite_rect(map_system).collidepoint(pos)
+        image = self.sprite_image()
+        return body_pixel_at(image, image.get_rect(midbottom=(x, y + map_system.tile_height // 2)), pos)
 
     def draw(self, surface, map_system):
         if not self.shp.frames:

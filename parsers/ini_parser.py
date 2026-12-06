@@ -6,6 +6,7 @@ class IniParser:
         支持直接从 VFS 的 bytes 载入，或从本地硬盘载入
         """
         self.sections = {}
+        self._section_names = {}
         
         if filepath:
             # 兼容读取外部自定义的 mod 文件
@@ -29,7 +30,7 @@ class IniParser:
             # 3. 解析 Section 节点 [NodeName]
             if line.startswith('[') and line.endswith(']'):
                 name = line[1:-1].strip()
-                current_section = next((s for s in self.sections if s.casefold() == name.casefold()), name)
+                current_section = self._section_names.setdefault(name.casefold(), name)
                 if current_section not in self.sections:
                     self.sections[current_section] = {}
             
@@ -81,11 +82,14 @@ class IniParser:
             return data.decode('cp1252', errors='replace')
 
     def section(self, name):
-        result = {}
-        for section, entries in self.sections.items():
-            if section.casefold() == name.casefold():
-                result.update((k.casefold(), v) for k, v in entries.items())
-        return result
+        # Section names are case-insensitive; avoid a full INI scan per frame.
+        # Rebuild if a caller directly adds or removes sections.
+        if len(self._section_names) != len(self.sections):
+            self._section_names = {k.casefold(): k for k in self.sections}
+        key = self._section_names.get(name.casefold())
+        if key is None or key not in self.sections:
+            return {}
+        return {k.casefold(): v for k, v in self.sections[key].items()}
 
     @classmethod
     def load(cls, filename, assets, loose_dir='assets/ini'):

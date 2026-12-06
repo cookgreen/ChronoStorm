@@ -39,13 +39,19 @@ class BaseController:
                     and not getattr(b,'is_constructing',False)):
                 self.house(b.owner).buildings.append(b)
         for house in self.houses.values():
+            if self.stock_options and self.registry is not None:
+                from game.world.production import ProductionPolicy
+                policy_key = (id(self.registry.rules),house.country or house.name)
+                if getattr(house,'_production_policy_key',None) != policy_key:
+                    house.production_policy=ProductionPolicy.from_rules(self.registry.rules,policy_key[1])
+                    house._production_policy_key=policy_key
             powered = house.powered
             for building in house.buildings:
                 building.house_powered = powered
                 if hasattr(building,'producing'):
                     category={'buildingtype':'building','infantrytype':'infantry','unittype':'vehicle'}.get(building.build_spec.factory.casefold())
                     q=house.queues.get(category,())
-                    building.producing=bool(q and q[0].progress<1 and powered)
+                    building.producing=bool(q and q[0].progress<1 and not q[0].paused and (q[0].stage is None and powered or q[0].stage is not None and q[0].status=='producing'))
 
     def own_building(self, building, operational=False):
         return (building is not None

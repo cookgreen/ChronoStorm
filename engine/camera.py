@@ -34,10 +34,11 @@ class CameraController:
         """Return screen-space map offset delta; positive moves terrain right/down."""
         left, top, width, height = viewport
         right, bottom = left + width, top + height
-        dt = max(0.0, min(float(dt), 0.1))
-        if not isfinite(dt):
-            dt = 0.0
+        dt = float(dt)
+        dt = max(0.0,min(dt,0.1)) if isfinite(dt) else 0.0
         kx,ky=map(float,key_vector)
+        if not (isfinite(kx) and isfinite(ky)):
+            return 0.0,0.0
         length=max(1.0,hypot(kx,ky))
         dx = kx/length * self.speed * dt
         dy = ky/length * self.speed * dt
@@ -73,7 +74,12 @@ class CameraController:
 
 
 def screen_to_map_float(map_system, screen_x, screen_y):
-    """Invert the isometric projection, iterating terrain height for accuracy."""
+    """Use visible ground when available; retain legacy inverse outside map."""
+    ground_hit = getattr(map_system,'ground_hit',None)
+    if ground_hit is not None:
+        hit = ground_hit(screen_x,screen_y)
+        if hit is not None:
+            return hit.point
     half_w = map_system.tile_width / 2.0
     half_h = map_system.tile_height / 2.0
     ax = (screen_x - map_system.offset_x) / half_w

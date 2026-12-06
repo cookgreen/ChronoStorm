@@ -5,6 +5,9 @@ from game.world.stock_setup import faction_of
 from game.world.economy import footprint
 from game.world.formation import occupied_cells, anchor_blocked
 from game.world.combat import hostile, distance, available_weapons
+from game.world.ai_teams import TeamDirector
+from parsers.ini_parser import IniParser
+from math import isfinite
 
 PROFILES={
     'Soviet': dict(country='Russians',yard='NACNST',power='NAPOWR',barracks='NAHAND',
@@ -71,10 +74,23 @@ class StockAI:
         self.elapsed=0
         self.raiding=False
         self.scout_cursor=0
+        self.team_director=None
+        registry=getattr(economy,'registry',None)
+        if registry is not None:
+            cfg=registry.rules.section('ChronoStormAI')
+            if cfg.get('teams','').strip():
+                try:
+                    source=cfg.get('source','').strip()
+                    definitions=IniParser.load(source,economy.factory.assets) if source else registry.rules
+                    self.team_director=TeamDirector.from_ini(registry.rules,definitions)
+                except (ValueError,FileNotFoundError) as exc:
+                    print(f'RB09 team AI disabled: {exc}')
 
     def update(self,dt):
+        if not isfinite(dt) or dt<0: return
         self.elapsed+=dt
         if self.elapsed<1: return
+        ticks=int(self.elapsed)
         self.elapsed%=1
         e,w,h,p=self.economy,self.world,self.house,self.profile
         e.sync()
@@ -98,7 +114,8 @@ class StockAI:
             for k,category in [('infantry','infantry'),('harvester' if e.ore and not any(getattr(u,'kind','')=='HARVESTER' for u in units) else 'tank','vehicle')]:
                 spec=e.specs.get(p[k].casefold())
                 if spec and not h.queues[category]: h.enqueue(spec)
-        fighters=[u for u in units if u.weapons and getattr(u,'kind','')!='HARVESTER']
+        managed=self.team_director.update(ticks,w,h) if self.team_director is not None else set()
+        fighters=[u for u in units if id(u) not in managed and u.weapons and getattr(u,'kind','')!='HARVESTER']
         if len(fighters)>=self.attack_size: self.raiding=True
         intel=w.intelligence
         enemies=[v for v in w.units+w.buildings if v.health>0 and hostile(SimpleNamespace(owner=h.name),v,w.allies) and (intel is None or intel.sees(h.name,v))]
@@ -121,6 +138,7 @@ class StockAI:
                 blocked=w.blocked_cells(u)|w.occupied_by_others(u)
                 anchors=anchor_blocked(blocked,w.map.cols,w.map.rows,u.movement.footprint)
                 goal=nearest_reachable(u.movement.cell,w.map.cols,w.map.rows,anchors,
-                    lambda c:c not in explored and w.map.contains(c))
+                    lambda c:c not in explored and w.map.contains(c),
+                    can_step=getattr(w.map,'bridge_gate',lambda unit:None)(u))
                 if goal is not None: u.move_to(goal,w.map,blocked)
             self.scout_cursor+=min(2,len(scouts))

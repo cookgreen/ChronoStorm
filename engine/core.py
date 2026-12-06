@@ -10,6 +10,7 @@ from game.entities.building_factory import BuildingFactory, catalog
 from game.world.combat import WeaponRegistry, demo_weapon
 from game.world.terrain import TerrainAtlas
 from parsers.map_parser import MapData
+from game.entities.mobile_art import placement_orientation
 from game.entities.unit import Unit
 from game.entities.animation import Sequence
 from game.entities.type_registry import TypeRegistry
@@ -50,6 +51,7 @@ class EngineCore:
         self.fps=win_cfg["fps"]
         self.running=True
         self.perf_text='FPS: warming up'
+        self.show_diagnostics=False
         self.perf_samples=0
         self.perf_update=0.0
         self.perf_draw=0.0
@@ -67,7 +69,7 @@ class EngineCore:
         self.edition=edition
         self.asset_dir=asset_dir
         mount_install(self.assets,asset_dir,edition)
-        self.audio=StockAudio(self.assets,asset_dir)
+        self.audio=StockAudio(self.assets,asset_dir,edition)
         if music and not self.audio.music(music): print('Music unavailable: '+music)
         self.type_registry=TypeRegistry.load(self.assets,loose_dir=asset_dir,
             rules_name='rulesmd.ini' if edition=='yr' else 'rules.ini',
@@ -97,6 +99,8 @@ class EngineCore:
         data=self.map_data or flat_terrain(atlas)
         world=World(data.rows,data.cols,None)
         world.map.attach_terrain(data,atlas)
+        world.map.soft_shroud=True
+        world.debug_markers=False
         self.game_world=world
         terrain_pal,ore_pal=map_art_palettes(self.assets,ext,atlas.palette)
         stock_art=StockArt(self.assets,self.type_registry,self.unit_pal,ext,terrain_palette=terrain_pal,ore_palette=ore_pal)
@@ -139,6 +143,15 @@ class EngineCore:
         self.game_state=BaseController(world,self.build_specs,self.building_factory,self.create_produced_unit,country,credits)
         self.game_state.stock_options=True
         self.game_state.registry=self.type_registry
+        # Map House.Credits is serialized in hundreds. Lobby credits are not.
+        if self.map_data is not None and not self.stock_skirmish:
+            from game.world.production import map_credits
+            data=self.map_data
+            for house in self.game_state.houses.values():
+                house.credits=map_credits(data.ini.get_string(house.name,'Credits'),house.credits)
+                house.tech_level=data.ini.get_int(house.name,'TechLevel',house.tech_level)
+                house.country=data.ini.get_string(house.name,'Country',house.country)
+        self.game_state.sync()
         general=self.type_registry.rules.section('General')
         groups={k.removeprefix('prerequisite'):tuple(v.strip().casefold() for v in value.split(',') if v.strip()) for k,value in general.items() if k.startswith('prerequisite')}
         for house in self.game_state.houses.values(): house.prerequisite_groups=groups
@@ -165,6 +178,12 @@ class EngineCore:
             world.visibility=world.intelligence.for_owner(world.player_owner)
             self.match=MatchSession(world.player_owner,tuple(self.opponents))
             self.match_overlay=MatchOverlay()
+        if not self.stock_skirmish and self.map_data is not None:
+            from game.world.campaign import create_campaign_session
+            campaign = create_campaign_session(self.map_data,self.game_state)
+            if campaign is not None:
+                self.match = campaign
+                self.match_overlay = MatchOverlay()
         world.map.center_on(start,(max(1,self.screen.get_width()-168),self.screen.get_height()))
         if self.stock_skirmish and self.game_state.player.power_output<=0:
             raise ValueError('Starting power plant provides zero power: check actual Rules.ini Power field')
@@ -191,13 +210,15 @@ class EngineCore:
             elif p.kind in ('Infantry','Units'):
                 u=self.create_produced_unit(p.identifier,x,y)
                 u.owner=p.owner
+                u.retain_map_orientation(*placement_orientation(p.kind,p.fields))
                 u.health=max(0,min(u.max_health,u.max_health*p.health//256))
                 if u.health: world.add_unit(u)
             else: raise NotImplementedError('Unsupported map placement: '+p.kind+' '+p.identifier)
 
     def create_produced_unit(self, identifier, x, y):
         unit=self.unit_factory.create(identifier,x,y)
-        unit.kind='HARVESTER' if identifier.casefold() in ('harv','cmin') else identifier.upper()
+        metadata=getattr(unit.unit_type,'mobile_art',None)
+        unit.kind='HARVESTER' if identifier.casefold() in ('harv','cmin') or (metadata and metadata.harvester) else identifier.upper()
         unit.cargo=0
         if unit.kind!='HARVESTER' or identifier.casefold()=='harv':
             for name in (unit.unit_type.primary,unit.unit_type.secondary):
@@ -242,6 +263,14 @@ class EngineCore:
                 self.running = False
                 self.exit_action = 'quit'
                 break
+            if event.type == pygame.WINDOWFOCUSLOST:
+                self.drag_start = None
+                self.right_drag_start = None
+                self.right_dragging = False
+                self.camera.end_drag()
+                self.sidebar_ui.cancel_pointer()
+                self.debug_ui.cancel_pointer()
+                continue
             if self.match is not None:
                 if self.match.choices():
                     self.match_overlay.event(event, self.screen.get_size(), self.match)
@@ -257,6 +286,8 @@ class EngineCore:
                     self.right_drag_start = None
                     self.right_dragging = False
                     self.camera.end_drag()
+                    self.sidebar_ui.cancel_pointer()
+                    self.debug_ui.cancel_pointer()
                     self.game_state.cancel_action()
                     continue
             if event.type==pygame.MOUSEBUTTONDOWN and event.button==3 and viewport.collidepoint(pos):
@@ -310,6 +341,10 @@ class EngineCore:
                 self.game_state.set_action('rally')
                 self.drag_start=None
                 continue
+            if event.type==pygame.KEYDOWN and event.key==pygame.K_F3:
+                self.show_diagnostics=not self.show_diagnostics
+                self.game_world.debug_markers=self.show_diagnostics
+                continue
             if event.type==pygame.KEYDOWN and event.key==pygame.K_HOME:
                 self.center_camera()
                 continue
@@ -347,11 +382,6 @@ class EngineCore:
                         u=self.game_world.select_at(pos, self.drag_additive)
                         if u and u.unit_type: self.audio.play(self.type_registry.rules.get_string(u.unit_type.id,'VoiceSelect'))
                 self.drag_start = None
-            elif event.type == pygame.WINDOWFOCUSLOST:
-                self.drag_start = None
-                self.right_drag_start = None
-                self.right_dragging = False
-                self.camera.end_drag()
 
         mouse_pos = pygame.mouse.get_pos()
         hovered = (self.sidebar_ui.contains_point(mouse_pos)
@@ -400,10 +430,10 @@ class EngineCore:
 
     def draw(self, mouse_pos):
         """画面渲染"""
-        self.screen.fill((20, 20, 20))
+        self.screen.fill((0, 0, 0))
 
-        # 渲染底层地图
-        self.game_world.draw(self.screen)
+        # Render the map only into the playable viewport, not behind sidebar art.
+        self.game_world.draw(self.screen.subsurface(self.viewport_rect()))
         if self.game_state.action_mode == 'rally_target':
             for b, cell in self.game_state.rally_points.values():
                 sx, sy = self.game_world.map.grid_to_screen(*cell)
@@ -420,18 +450,29 @@ class EngineCore:
         if self.drag_start is not None:
             pygame.draw.rect(self.screen, (80, 255, 80), self.selection_rect(mouse_pos), 1)
 
-        # 渲染调试信息
-        info_text = f"Selected: {sum(u.selected for u in self.game_world.units)} | Units: {len(self.game_world.units)} | Losses: {self.game_world.casualties}"
-        text_surf = self.font.render(info_text, True, (255, 255, 255))
-        self.screen.blit(text_surf, (10, 10))
-        state = self.game_state
-        power = self.font.render(f'Power: {state.player.power_output}/{state.player.power_drain} | Ore: {sum(state.ore.values())} | {state.message}', True, (220,220,220))
-        self.screen.blit(power,(10,32))
-        self.screen.blit(self.font.render(self.perf_text,True,(170,220,170)),(10,54))
-        self.screen.blit(self.font.render(self.detail_text,True,(170,220,170)),(10,76))
+        if self.show_diagnostics:
+            # 渲染调试信息
+            info_text = f"Selected: {sum(u.selected for u in self.game_world.units)} | Units: {len(self.game_world.units)} | Losses: {self.game_world.casualties}"
+            text_surf = self.font.render(info_text, True, (255, 255, 255))
+            self.screen.blit(text_surf, (10, 10))
+            state = self.game_state
+            power = self.font.render(f'Power: {state.player.power_output}/{state.player.power_drain} | Ore: {sum(state.ore.values())} | {state.message}', True, (220,220,220))
+            self.screen.blit(power,(10,32))
+            self.screen.blit(self.font.render(self.perf_text,True,(170,220,170)),(10,54))
+            self.screen.blit(self.font.render(self.detail_text,True,(170,220,170)),(10,76))
         
-        camera_hint=self.font.render('Camera: edge scroll | Right-drag / Middle-drag | Home: base | G: rally | Right-click: order/cancel',True,(175,190,180))
-        self.screen.blit(camera_hint,(10,self.screen.get_height()-24))
+            camera_hint=self.font.render('Camera: edge scroll | Right-drag / Middle-drag | Home: base | G: rally | Right-click: order/cancel',True,(175,190,180))
+            self.screen.blit(camera_hint,(10,self.screen.get_height()-24))
+        if not self.show_diagnostics and self.game_state.message and self.result=='playing':
+            # Retain mission/command feedback when diagnostic HUD is hidden.
+            text=self.font.render(str(self.game_state.message),True,(220,220,220))
+            viewport=self.viewport_rect()
+            old_clip=self.screen.get_clip()
+            self.screen.set_clip(old_clip.clip(viewport))
+            rect=text.get_rect(bottomleft=(10,viewport.bottom-8))
+            pygame.draw.rect(self.screen,(0,0,0),rect.inflate(8,4))
+            self.screen.blit(text,rect)
+            self.screen.set_clip(old_clip)
         self.sidebar_ui.draw(self.screen)
         self.debug_ui.draw(self.screen)
         if self.radar_rect and self.game_state.has_radar:

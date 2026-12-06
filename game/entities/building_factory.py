@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from game.entities.animation import AnimationTrack
 from game.entities.building import Building
+from game.entities.building_geometry import BuildingArtMetadata
 from game.entities.faction_palette import faction_palette
 from game.world.economy import BuildSpec
 from parsers.shp_parser import ShpParser
@@ -72,8 +73,9 @@ class BuildingFactory:
             art=self.registry.art.section(key.removesuffix('.shp')) if self.registry else {}
         explicit=next((suffix for suffix in ('.shp','.tem','.sno','.urb','.ubn','.des','.lun') if key.endswith(suffix)),None)
         if explicit: key=key[:-len(explicit)]
-        new=self._boolean(art,'newtheater',len(key)>2 and key[1]=='a')
         old=self._boolean(art,'theater')
+        # Explicit old-theater art must not be overridden by the filename heuristic.
+        new=self._boolean(art,'newtheater',not old and len(key)>2 and key[1]=='a')
         names=[]
         if explicit: names.append(key+explicit)
         if new and len(key)>2:
@@ -167,7 +169,7 @@ class BuildingFactory:
             sprite = self._load_sprite(name, palette, owner)
             if sprite is None or not sprite.frames:
                 self.buildups[cache_key] = ()
-            elif sprite.has_shadow_frames:
+            elif getattr(sprite, 'has_shadow_frames', False):
                 # The SHP parser has already paired the second-half shadow set.
                 self.buildups[cache_key] = tuple(sprite.frames)
             else:
@@ -254,7 +256,10 @@ class BuildingFactory:
             buildup_duration=buildup_duration,
             animation_layers=tracks,
         )
-        bib_name = art.get('bibshape', '').strip()
+        building.art_metadata = getattr(type_info, 'building_art', None) or BuildingArtMetadata.from_art(art)
+        # Metadata is retained for future retail verification. Do not treat
+        # OccupyHeight as a foundation size or TurretAnim offsets as a body offset.
+        bib_name = building.art_metadata.bib_shape
         if bib_name:
             bib = self._load_sprite(bib_name, palette, owner)
             if bib and bib.frames:

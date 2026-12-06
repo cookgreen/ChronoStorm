@@ -1,6 +1,8 @@
 """Rules/art definitions, independent of rendering and gameplay."""
 from dataclasses import dataclass
 from game.entities.animation import Sequence
+from game.entities.building_geometry import BuildingArtMetadata
+from game.entities.mobile_art import MobileMetadata
 from parsers.ini_parser import IniParser
 
 
@@ -52,6 +54,8 @@ class EntityType:
     detector: bool = False
     turret: bool = False
     turret_offset: int = 0
+    building_art: BuildingArtMetadata | None = None
+    mobile_art: MobileMetadata | None = None
 
 
 class TypeRegistry:
@@ -71,11 +75,15 @@ class TypeRegistry:
                 a = art.section(image_key)
                 image = a.get('image') or image_key
                 seq = art.section(a.get('sequence', ''))
-                try:
-                    width, height = map(int, a.get('foundation', '1x1').lower().split('x'))
-                    foundation = (max(1, width), max(1, height))
-                except ValueError:
-                    foundation = (1, 1)
+                building_art = BuildingArtMetadata.from_art(a) if category == 'building' else None
+                if building_art is not None:
+                    foundation = building_art.foundation.dimensions
+                else:
+                    try:
+                        width, height = map(int, a.get('foundation', '1x1').lower().split('x'))
+                        foundation = (max(1, width), max(1, height))
+                    except ValueError:
+                        foundation = (1, 1)
                 entry = EntityType(
                     identifier, category, image, r.get('name', identifier),
                     max(1, integer(r, 'strength', 100)), max(0, integer(r, 'speed', 0)),
@@ -90,7 +98,8 @@ class TypeRegistry:
                     max(1,min(20,integer(r,'sight',5))),
                     r.get('cloakable','no').casefold()=='yes',
                     r.get('sensors','no').casefold()=='yes',
-                    r.get('turret','no').casefold()=='yes',integer(a,'turretoffset',0))
+                    r.get('turret','no').casefold()=='yes',integer(a,'turretoffset',0), building_art,
+                    MobileMetadata.from_ini(category,r,a,seq) if category in ('infantry','vehicle') else None)
                 self.types[identifier.casefold()] = entry
 
     def get(self, identifier):

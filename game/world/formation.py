@@ -3,14 +3,14 @@ from collections import deque
 from game.world.pathfinding import find_path
 
 
-def choose_slot(start, target, cols, rows, blocked=(), unavailable=()):
+def choose_slot(start, target, cols, rows, blocked=(), unavailable=(), *, can_step=None):
     """Choose a reachable cell near target; unavailable only excludes destinations."""
     if not (0 <= target[0] < cols and 0 <= target[1] < rows):
         return None
     blocked, unavailable = set(blocked), set(unavailable)
     tx, ty = target
     if target not in blocked and target not in unavailable:
-        if find_path(start, target, cols, rows, blocked) is not None:
+        if find_path(start, target, cols, rows, blocked, can_step=can_step) is not None:
             return target
     if not (0 <= start[0] < cols and 0 <= start[1] < rows) or start in blocked:
         return None
@@ -31,7 +31,8 @@ def choose_slot(start, target, cols, rows, blocked=(), unavailable=()):
         for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
             nxt = x+dx,y+dy
             if (0 <= nxt[0] < cols and 0 <= nxt[1] < rows
-                    and nxt not in seen and nxt not in blocked):
+                    and nxt not in seen and nxt not in blocked
+                    and (can_step is None or can_step(cell,nxt))):
                 seen.add(nxt)
                 queue.append(nxt)
     return best
