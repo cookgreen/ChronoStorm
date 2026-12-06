@@ -148,7 +148,8 @@ You can also provide a loose `.map`, `.mpr` or `.yrm` file with `--map`.
 | Command | Purpose |
 | --- | --- |
 | `python main.py --edition ra2` | Original-art test arena using the actual theater clear tile |
-| `python main.py --menu` | Asset-free prototype menu |
+| `python main.py --menu --assets "D:/RedAlert2"` | RB12.2 original-element main menu, campaign browser and skirmish lobby |
+| `python main.py --demo-menu` | Asset-free prototype menu |
 | `python main.py --skirmish --extended` | Asset-free gameplay regression scenario |
 | `python -m unittest discover -s tests -v` | Run automated tests |
 
@@ -204,3 +205,5 @@ ChronoStorm source code is distributed under the [MIT License](LICENSE).
 ## RB12 release candidate
 
 See [RB12 integration and verified limitations](README_RB12.md) for the latest integrated build.
+
+See [RB12.2 original-element front end](README_RB12_2.md) for the latest menu implementation and limitations.

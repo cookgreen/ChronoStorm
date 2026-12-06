@@ -15,7 +15,7 @@ def stock_lobby(args, initial):
     assets = AssetManager()
     try:
         mount_install(assets, args.assets, args.edition)
-        return choose_map(entries,args.edition,warnings,assets.read_map_reference,initial)
+        return choose_map(entries,args.edition,warnings,assets.read_map_reference,initial,assets)
     finally:
         assets.close()
 
@@ -37,7 +37,7 @@ def run_stock_session(args, setup, engine_factory, lobby=stock_lobby):
             engine.close()
         if action == 'rematch':
             continue
-        if action != 'lobby':
+        if action != 'lobby' or not args.stock_skirmish:
             return
         selection = lobby(args,setup)
         if selection is None:
@@ -52,7 +52,9 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--map', dest='map_path', help='Load a loose MAP/MPR/YRM file')
     mode.add_argument('--skirmish', action='store_true', help='Play the asset-free skirmish prototype')
-    mode.add_argument('--menu', action='store_true', help='Open graphical skirmish setup')
+    mode.add_argument('--menu', action='store_true', help='Open original-element main menu')
+    mode.add_argument('--demo-menu', action='store_true', help='Open asset-free prototype setup')
+    parser.add_argument('--campaign-dir', default='campaigns', help='Directory of custom mission maps')
     mode.add_argument('--list-maps',action='store_true',help='List maps from original multiplayer MIX archives')
     mode.add_argument('--map-menu',action='store_true',help='Choose an original multiplayer map graphically')
     parser.add_argument('--faction',choices=['Soviet','Allied'],default='Soviet')
@@ -71,7 +73,7 @@ def main():
                         help='Retail checkpoint destination (F5)')
     parser.add_argument('--load-stock',help='Restore a retail checkpoint using the same --map and --assets')
     args = parser.parse_args()
-    if args.load_stock and (args.skirmish or args.menu or args.list_maps or args.map_menu):
+    if args.load_stock and (args.skirmish or args.menu or args.demo_menu or args.list_maps or args.map_menu):
         parser.error('--load-stock requires direct retail map or flat-arena mode')
     setup=None
     if args.list_maps or args.map_menu or (args.menu and args.stock_skirmish):
@@ -94,7 +96,7 @@ def main():
         assets=AssetManager()
         try:
             mount_install(assets,args.assets,args.edition)
-            selection=choose_map(entries,args.edition,warnings,assets.read_map_reference,initial)
+            selection=choose_map(entries,args.edition,warnings,assets.read_map_reference,initial,assets)
         finally: assets.close()
         if selection is None: return
         args.map_path=selection.reference
@@ -102,6 +104,14 @@ def main():
         args.stock_skirmish=True
         args.menu=False
     if args.menu:
+        from game.retail_frontend import run_frontend
+        from game.world.stock_setup import StockSetup
+        from engine.core import EngineCore
+        try:
+            initial=StockSetup(args.faction,args.spawn,args.opponents,args.credits,args.difficulty)
+            run_frontend(args,initial,EngineCore)
+        except (ValueError,OSError) as exc: parser.error(str(exc))
+    elif args.demo_menu:
         from game.menu import run_menu
         run_menu(args.save_path)
     elif args.skirmish:
