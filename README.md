@@ -1,3 +1,7 @@
+# Current development milestone: RB13 Alpha
+
+See [README_RB13.md](README_RB13.md) for Alpha setup and [RB13 integration and performance](docs/rb13-integration-performance.md) for the consolidated development pass.
+
 # ChronoStorm (C.R.S.)
 
 ### 超时空风暴 — An open-source Red Alert 2 / Yuri's Revenge engine reimplementation
@@ -10,7 +14,7 @@
 
 **ChronoStorm is an independent, open-source reimplementation of the engine behind _Command & Conquer: Red Alert 2_ and _Yuri's Revenge_.** Written from scratch in Python and Pygame, it aims to preserve the classic isometric RTS experience while providing an extensible, data-driven foundation for modding and AI experimentation.
 
-**Current milestone: Stage 11.1 — Original-resource skirmish lifecycle and retail acceptance fixes (Alpha development).** The engine has progressed from archive parsing and a synthetic test arena to loading an original Red Alert 2 multiplayer map, with a new pass on SHP decoding, building animation, placement geometry, vehicle facing and camera controls.
+**Current milestone: RB13 — consolidated Alpha development.** The engine has progressed from archive parsing and a synthetic test arena to loading an original Red Alert 2 multiplayer map, with a new pass on SHP decoding, building animation, placement geometry, vehicle facing and camera controls.
 
 [Quick start](#quick-start) · [Development status](#development-status) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
@@ -148,7 +152,8 @@ You can also provide a loose `.map`, `.mpr` or `.yrm` file with `--map`.
 | Command | Purpose |
 | --- | --- |
 | `python main.py --edition ra2` | Original-art test arena using the actual theater clear tile |
-| `python main.py --menu` | Asset-free prototype menu |
+| `python main.py --menu --assets "D:/RedAlert2"` | RB12.2 original-element main menu, campaign browser and skirmish lobby |
+| `python main.py --demo-menu` | Asset-free prototype menu |
 | `python main.py --skirmish --extended` | Asset-free gameplay regression scenario |
 | `python -m unittest discover -s tests -v` | Run automated tests |
 

@@ -22,11 +22,16 @@ class BridgeDecks:
         self.unresolved=frozenset(unresolved)
         self.cells={}
         self.edges=set()
+        self.span_by_cell={}
+        self.span_depth={}
+        self.broken=set()
         for span in self.spans:
             route=(span.entrances[0],)+span.cells+(span.entrances[1],)
             for c in span.cells:
                 if c in self.cells: raise ValueError('Overlapping bridge decks')
                 self.cells[c]=span.height
+                self.span_by_cell[c]=span.cells[0]
+                self.span_depth[c]=max(map(sum,span.cells))
             for a,b in zip(route,route[1:]):
                 self.edges.add((a,b)); self.edges.add((b,a))
 
@@ -66,8 +71,25 @@ class BridgeDecks:
     def allows(self,a,b):
         """A bridge edge may be used only along its validated axis/entrances."""
         if a in self.cells or b in self.cells:
-            return (a,b) in self.edges
+            return (a,b) in self.edges and not any(self.span_by_cell.get(c) in self.broken for c in (a,b))
         return True
 
+    def intact(self, cell):
+        return cell in self.cells and self.span_by_cell[cell] not in self.broken
+
+    def set_intact(self, cell, intact):
+        """Set the state of a validated span; native damage-frame mapping is unknown."""
+        if type(intact) is not bool:
+            raise ValueError('Bridge state must be boolean')
+        key=self.span_by_cell.get(cell)
+        if key is None:
+            raise ValueError('Unknown bridge span')
+        changed=(key in self.broken)==bool(intact)
+        if intact:
+            self.broken.discard(key)
+        else:
+            self.broken.add(key)
+        return changed
+
     def height(self,cell,base):
-        return self.cells.get(cell,base)
+        return self.cells[cell] if self.intact(cell) else base

@@ -187,13 +187,13 @@ class EngineCore:
             world.intelligence.update(world)
             world.visibility=world.intelligence.for_owner(world.player_owner)
             self.match=MatchSession(world.player_owner,tuple(self.opponents))
-            self.match_overlay=MatchOverlay()
+            self.match_overlay=MatchOverlay(self.assets)
         if not self.stock_skirmish and self.map_data is not None:
             from game.world.campaign import create_campaign_session
             campaign = create_campaign_session(self.map_data,self.game_state)
             if campaign is not None:
                 self.match = campaign
-                self.match_overlay = MatchOverlay()
+                self.match_overlay = MatchOverlay(self.assets)
         world.map.center_on(start,(max(1,self.screen.get_width()-168),self.screen.get_height()))
         if self.stock_skirmish and self.game_state.player.power_output<=0:
             raise ValueError('Starting power plant provides zero power: check actual Rules.ini Power field')
@@ -280,6 +280,7 @@ class EngineCore:
                 self.camera.end_drag()
                 self.sidebar_ui.cancel_pointer()
                 self.debug_ui.cancel_pointer()
+                if self.match_overlay is not None: self.match_overlay.cancel_pointer()
                 continue
             if event.type == pygame.KEYDOWN and event.key == pygame.K_F5 and self.match is not None:
                 from game.world.retail_checkpoint import save_engine
@@ -302,6 +303,7 @@ class EngineCore:
                     continue
                 if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_p):
                     self.match.toggle_pause()
+                    self.match_overlay.cancel_pointer()
                     self.drag_start = None
                     self.right_drag_start = None
                     self.right_dragging = False

@@ -17,6 +17,7 @@ class GridMovement:
         self.turn_rate = 0.0
         self.heading = 0.0
         self.blocked = False
+        self.bridge_mode = "auto"  # legacy deck-capable route; explicit ground is opt-in
 
     def order(self, goal, cols, rows, blocked=(), *, can_step=None):
         # If between cells, finish the current segment before turning.

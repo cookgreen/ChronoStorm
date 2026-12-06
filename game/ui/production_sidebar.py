@@ -7,8 +7,9 @@ QUEUE={'building':'building','defense':'building','infantry':'infantry','vehicle
 def category(spec,registry):
     if spec.category!='building': return spec.category
     rules=registry.rules if registry else None
-    if rules and (rules.get_string(spec.id,'BuildCat').casefold()=='combat'
-                  or rules.get_bool(spec.id,'IsBaseDefense')):
+    data=rules.section(spec.id) if rules else {}
+    if (data.get('buildcat','').casefold()=='combat'
+            or data.get('isbasedefense','').casefold() in ('yes','true','1')):
         return 'defense'
     return 'building'
 
@@ -17,18 +18,20 @@ def entries(state,tab):
     specs=state.specs.values() if state.stock_options else (s for s in state.options() if s)
     country=(h.country or h.name).casefold()
     queued={j.spec.id.casefold() for q in h.queues.values() for j in q}
+    queue_category=QUEUE[tab]
+    has_factory=not state.stock_options or h.has_factory(queue_category)
     def visible(s):
-        if category(s,state.registry)!=tab:
+        if s.category!=queue_category:
             return False
         # Keep paid/queued jobs visible even if their prerequisites were lost.
-        if s.id.casefold() in queued:
-            return True
-        if not (0<=s.tech_level<=h.tech_level and
-                (not s.owners or country in {o.casefold() for o in s.owners})):
-            return False
-        # Retail Rules intentionally grant both countries many structures;
-        # their actual availability is gated by prerequisites, not faction names.
-        return not state.stock_options or (h.has_factory(s.category) and h.meets(s))
+        if s.id.casefold() not in queued:
+            if not (has_factory and 0<=s.tech_level<=h.tech_level and
+                    (not s.owners or country in {o.casefold() for o in s.owners})):
+                return False
+            # Do not inspect Art/Rules for locked or foreign entries.
+            if state.stock_options and not h.meets(s):
+                return False
+        return category(s,state.registry)==tab
     return [s for s in specs if visible(s)]
 
 @dataclass

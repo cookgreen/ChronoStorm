@@ -109,6 +109,8 @@ class StockArt:
                 c=data.normalize(*cell)
                 if identifier.upper() in ('BRIDGE1','BRIDGE2'):
                     bridge_overlays[c]=(identifier,frame)
+                    if hasattr(world,'bridge_art'):
+                        world.bridge_art[c]=frames[frame]
                 is_ore=is_mineable(self.registry,identifier)
                 if is_ore: ore[c]=max(1,frame+1)*25
                 world.static_art.append((c,frames[frame],is_ore))

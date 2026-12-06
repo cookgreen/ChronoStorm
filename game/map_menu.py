@@ -1,159 +1,190 @@
-"""Original map selection and configurable free-for-all lobby."""
+"""RA2-element skirmish front end; battle settings use the existing StockSetup."""
 from collections import OrderedDict
 from dataclasses import dataclass
 import pygame
-from game.world.stock_setup import StockSetup,FACTIONS,valid_starts
+import re
+from game.world.stock_setup import StockSetup,FACTIONS,valid_starts,assign_starts,owner_color,faction_of
 from parsers.map_preview import read_preview
 from parsers.map_parser import MapData
+from game.ui.retail_skin import View,RetailSkin,GOLD,TEXT,MUTED,RED,fit
 
 @dataclass(frozen=True)
 class Selection:
     reference: str
     setup: StockSetup
 
-def choose_map(entries,edition,warnings=(),read_map=None,initial=None):
-    pygame.init()
-    screen=pygame.display.set_mode((1120,760))
-    pygame.display.set_caption('ChronoStorm | Skirmish lobby')
-    clock=pygame.time.Clock()
-    font=pygame.font.SysFont('Microsoft YaHei,arial,dejavusans',19)
-    small=pygame.font.SysFont('Microsoft YaHei,arial,dejavusans',15)
-    title=pygame.font.SysFont('arial',28,bold=True)
-    initial=initial or StockSetup()
-    query=''; selected=0; offset=0; page=16
-    list_rect=pygame.Rect(24,120,550,576)
-    start_rect=pygame.Rect(600,688,320,46)
-    cancel_rect=pygame.Rect(932,688,164,46)
-    preview_rect=pygame.Rect(600,108,496,250)
-    keys=['Faction','Starting waypoint','Opponents','Starting credits','AI difficulty']
-    values=[initial.faction,initial.spawn,initial.opponents,initial.credits,initial.difficulty]
-    cache=OrderedDict()
-    pygame.key.start_text_input()
+class Lobby:
+    SEARCH=pygame.Rect(24,109,496,36)
+    LIST=pygame.Rect(24,155,496,344)
+    PREVIEW=pygame.Rect(540,137,556,236)
+    START=pygame.Rect(810,694,286,42)
+    BACK=pygame.Rect(24,694,164,42)
+    RANDOM=pygame.Rect(200,694,188,42)
+    PREV=pygame.Rect(470,502,23,23)
+    NEXT=pygame.Rect(496,502,23,23)
+    PAGE=9
+    ROW=38
+    LABELS=('Faction','Starting waypoint','CPU opponents','Starting credits','AI difficulty')
+    SETTINGS=tuple(pygame.Rect(540,418+i*43,556,40) for i in range(5))
 
-    def filtered():
-        words=query.casefold().split()
-        return [m for m in entries if all(w in (m.name+' '+m.filename+' '+m.theater+' '+m.archive+' '+','.join(m.modes)).casefold() for w in words)]
-    def show(text,x,y,f=font,color=(230,235,236),limit=None):
-        text=str(text)
-        if limit:
-            while len(text)>1 and f.size(text)[0]>limit: text=text[:-2]+'…'
-        screen.blit(f.render(text,True,color),(x,y))
-    def change(delta):
-        nonlocal selected,offset
-        rows=filtered()
-        selected=max(0,min(len(rows)-1,selected+delta))
-        offset=max(0,min(offset,max(0,len(rows)-page)))
-        if selected<offset: offset=selected
-        if selected>=offset+page: offset=selected-page+1
+    def __init__(self,entries,edition,warnings=(),read_map=None,initial=None):
+        self.entries=tuple(sorted(entries,key=lambda m:(bool(re.fullmatch(r'[0-9A-Fa-f]{8}',m.name)),m.name.casefold(),m.reference)));self.edition=edition;self.warnings=warnings
+        self.read_map=read_map;self.initial=initial or StockSetup()
+        s=self.initial;self.values=[s.faction,s.spawn,s.opponents,s.credits,s.difficulty]
+        self.query='';self.index=0;self.offset=0;self.cache=OrderedDict();self.search_active=True
+        self.pressed=None
+        self.refresh()
 
-    def details(entry):
-        if entry.reference in cache:
-            cache.move_to_end(entry.reference)
-            return cache[entry.reference]
+    def filtered(self):
+        words=self.query.casefold().split()
+        return [m for m in self.entries if all(w in (m.name+' '+m.filename+' '+m.theater+' '+m.archive+' '+','.join(m.modes)).casefold() for w in words)]
+
+    def details(self,entry):
+        if entry.reference in self.cache:
+            self.cache.move_to_end(entry.reference);return self.cache[entry.reference]
         image=None;starts={};notice='No embedded preview';error=''
         try:
-            raw=read_map(entry.reference)
-            data=MapData(raw)
-            starts=valid_starts(data)
-        except (ValueError,OSError,RuntimeError,KeyError) as exc:
-            error='Map data: '+str(exc)
+            if self.read_map is None:raise ValueError('Map resource reader unavailable')
+            raw=self.read_map(entry.reference);data=MapData(raw);starts=valid_starts(data)
+        except (ValueError,OSError,RuntimeError,KeyError) as exc:error='Map data: '+str(exc)
         else:
             try:
                 p=read_preview(raw)
                 if p:
-                    image=pygame.image.frombytes(p.pixels,(p.width,p.height),'RGB')
-                    scale=min(preview_rect.width/p.width,preview_rect.height/p.height)
-                    image=pygame.transform.smoothscale(image,(max(1,round(p.width*scale)),max(1,round(p.height*scale))))
-                    notice=''
-            except (ValueError,OSError,RuntimeError,pygame.error) as exc:
-                notice='Preview unavailable: '+str(exc)
-        cache[entry.reference]=(image,starts,notice,error)
-        if len(cache)>12: cache.popitem(last=False)
-        return cache[entry.reference]
+                    image=fit(pygame.image.frombytes(p.pixels,(p.width,p.height),'RGB'),self.PREVIEW.inflate(-8,-8));notice=''
+            except (ValueError,OSError,RuntimeError,pygame.error) as exc:notice='Preview unavailable: '+str(exc)
+        self.cache[entry.reference]=(image,starts,notice,error)
+        if len(self.cache)>12:self.cache.popitem(last=False)
+        return self.cache[entry.reference]
 
-    def options(starts,entry):
-        return [list(FACTIONS),[None]+sorted(starts),
-                list(range(1,max(1,min(entry.max_players,len(starts))))) if entry else [1],
-                sorted(set(range(500,20001,500))|{initial.credits}),['easy','normal','hard']]
-    def launch(current,starts,error):
-        if not current or error or len(starts)<values[2]+1 or values[2]+1>current.max_players: return None
-        return Selection(current.reference,StockSetup(*values))
+    def refresh(self):
+        self.rows=self.filtered()
+        self.index=max(0,min(len(self.rows)-1,self.index))
+        self.offset=max(0,min(self.offset,max(0,len(self.rows)-self.PAGE)))
+        if self.index<self.offset:self.offset=self.index
+        if self.index>=self.offset+self.PAGE:self.offset=self.index-self.PAGE+1
+        self.current=self.rows[self.index] if self.rows else None
+        self.image,self.starts,self.notice,self.error=self.details(self.current) if self.current else (None,{},'','')
+        max_opponents=min(self.current.max_players,len(self.starts))-1 if self.current else 0
+        self.options=[list(FACTIONS),[None]+sorted(self.starts),
+            list(range(1,max_opponents+1)),sorted(set(range(500,20001,500))|{self.initial.credits}),['easy','normal','hard']]
+        for i,choices in enumerate(self.options):
+            if choices and self.values[i] not in choices:self.values[i]=choices[0]
+
+    def launch(self):
+        if not self.current or self.error or not self.options[2] or self.values[2] not in self.options[2]:return None
+        try:
+            setup=StockSetup(*self.values)
+            assign_starts(self.starts,setup,self.current.max_players)
+        except ValueError:return None
+        return Selection(self.current.reference,setup)
+
+    def change(self,delta):
+        self.index+=delta;self.refresh()
+
+    def cycle(self,i,delta):
+        choices=self.options[i]
+        if choices:self.values[i]=choices[(choices.index(self.values[i])+delta)%len(choices)]
+        self.refresh()
+
+    def event(self,event):
+        if event.type==pygame.QUIT:return 'back'
+        if event.type==pygame.KEYDOWN:
+            if event.key==pygame.K_ESCAPE:return 'back'
+            if event.key==pygame.K_RETURN:return self.launch()
+            if event.key==pygame.K_BACKSPACE and self.search_active:
+                self.query=self.query[:-1];self.index=self.offset=0;self.refresh()
+            elif event.key==pygame.K_UP:self.change(-1)
+            elif event.key==pygame.K_DOWN:self.change(1)
+            elif event.key==pygame.K_PAGEUP:self.change(-self.PAGE)
+            elif event.key==pygame.K_PAGEDOWN:self.change(self.PAGE)
+        elif event.type==pygame.TEXTINPUT and self.search_active:
+            self.query=(self.query+event.text)[:100];self.index=self.offset=0;self.refresh()
+        elif event.type==pygame.MOUSEWHEEL:self.change(-event.y*3)
+        elif event.type==pygame.WINDOWFOCUSLOST:self.pressed=None
+        elif event.type==pygame.MOUSEBUTTONDOWN and event.button==1:
+            self.pressed=event.pos
+        elif event.type==pygame.MOUSEBUTTONUP and event.button==1:
+            pos=event.pos;pressed=self.pressed;self.pressed=None
+            if pressed is None:return None
+            def clicked(rect):return rect.collidepoint(pos) and rect.collidepoint(pressed)
+            if clicked(self.BACK):return 'back'
+            if clicked(self.START):return self.launch()
+            if clicked(self.PREV):self.change(-self.PAGE);return None
+            if clicked(self.NEXT):self.change(self.PAGE);return None
+            if clicked(self.RANDOM) and self.rows:
+                import random
+                self.index=random.randrange(len(self.rows));self.refresh();return None
+            self.search_active=clicked(self.SEARCH)
+            if clicked(self.LIST):
+                i=self.offset+(pos[1]-self.LIST.y)//self.ROW
+                if i<len(self.rows):self.index=i;self.refresh()
+            else:
+                for i,rect in enumerate(self.SETTINGS):
+                    if clicked(rect):self.cycle(i,-1 if pos[0]<rect.centerx else 1);break
+        return None
+
+    def draw(self,screen,skin,mouse=(-1,-1)):
+        skin.heading(screen,'SKIRMISH',('RED ALERT 2' if self.edition=='ra2' else "YURI'S REVENGE")+'  /  LOCAL FFA')
+        skin.well(screen,self.SEARCH)
+        skin.text(screen,self.query or 'Search map, theater, filename...', (36,118),16,TEXT if self.query else MUTED,470)
+        if self.search_active:pygame.draw.rect(screen,GOLD,self.SEARCH,1)
+        skin.well(screen,self.LIST)
+        for i,m in enumerate(self.rows[self.offset:self.offset+self.PAGE]):
+            r=pygame.Rect(27,self.LIST.y+3+i*self.ROW,490,self.ROW-3)
+            if self.offset+i==self.index:skin.texture(screen,'button',r,True)
+            elif i%2==0:pygame.draw.rect(screen,(28,30,24),r)
+            skin.text(screen,m.name,(r.x+8,r.y+8),16,TEXT,320)
+            skin.text(screen,f'{m.max_players}P  {m.width}x{m.height}',(r.right-142,r.y+9),14,GOLD,136)
+        skin.text(screen,f'{len(self.rows)} map records  |  {self.offset+1 if self.rows else 0}-{min(self.offset+self.PAGE,len(self.rows))}',(26,505),14,MUTED)
+        skin.image(screen,'up',self.PREV);skin.image(screen,'down',self.NEXT)
+        skin.text(screen,'PLAYER SLOTS',(26,528),18,GOLD)
+        selection=self.launch()
+        roster=assign_starts(self.starts,selection.setup,self.current.max_players) if selection else []
+        inverse={c:k for k,c in self.starts.items()}
+        for i in range(8):
+            r=pygame.Rect(24+(i%2)*252,553+(i//2)*31,244,28)
+            skin.well(screen,r)
+            if i<len(roster):
+                owner,cell=roster[i];skin.image(screen,'flag_'+faction_of(owner).casefold(),(r.x+5,r.y+3,44,22))
+                color=owner_color(owner) or (200,200,200)
+                pygame.draw.rect(screen,color,(r.x+54,r.y+7,12,12))
+                skin.text(screen,('YOU' if i==0 else f'CPU {i}')+f'  /  WP {inverse[cell]}',(r.x+73,r.y+5),14,TEXT,165)
+            else:skin.text(screen,'CLOSED',(r.x+10,r.y+5),14,MUTED)
+        skin.text(screen,self.current.name if self.current else 'NO MATCHING MAPS',(540,109),20,GOLD,552)
+        skin.well(screen,self.PREVIEW)
+        if self.image:screen.blit(self.image,self.image.get_rect(center=self.PREVIEW.center))
+        else:skin.text(screen,self.error or self.notice or 'No map selected',self.PREVIEW.center,16,MUTED,self.PREVIEW.w-16,True)
+        if self.current:
+            skin.text(screen,f'{self.current.width} x {self.current.height}  |  {self.current.theater}  |  {len(self.starts)} valid starts',(540,382),16,TEXT,556)
+            skin.text(screen,self.error or f'{self.current.archive}  /  {self.current.filename or self.current.reference}',(540,402),14,RED if self.error else MUTED,556)
+        for i,(label,r) in enumerate(zip(self.LABELS,self.SETTINGS)):
+            skin.well(screen,r)
+            skin.text(screen,label,(r.x+10,r.y+10),16,MUTED)
+            skin.image(screen,'left',(r.x+276,r.y+8,24,24))
+            skin.image(screen,'right',(r.right-34,r.y+8,24,24))
+            value=self.values[i]
+            if i==1:value='Auto' if value is None else f'Waypoint {value}'
+            if i==4:value=str(value).title()
+            skin.text(screen,value,(r.x+409,r.centery),18,TEXT,206,True)
+        skin.text(screen,'Free-for-all  /  automatic colors and enemy factions',(540,643),14,MUTED,550)
+        if self.warnings:skin.text(screen,str(self.warnings[0]),(540,663),14,RED,550)
+        skin.button(screen,self.BACK,'BACK',self.BACK.collidepoint(mouse),icon='back')
+        skin.button(screen,self.RANDOM,'RANDOM MAP',self.RANDOM.collidepoint(mouse),bool(self.rows),icon='random')
+        skin.button(screen,self.START,'START BATTLE',self.START.collidepoint(mouse),bool(selection),accept=True)
+        skin.text(screen,'Enter: start  /  Esc: back',(415,708),14,MUTED,385)
+
+def choose_map(entries,edition,warnings=(),read_map=None,initial=None,assets=None):
+    view=View('ChronoStorm | Skirmish');skin=RetailSkin(assets)
+    lobby=Lobby(entries,edition,warnings,read_map,initial)
+    pygame.key.start_text_input()
     try:
         while True:
-            clock.tick(30)
-            rows=filtered()
-            current=rows[selected] if rows and selected<len(rows) else None
-            image,starts,notice,error=details(current) if current else (None,{},'','')
-            choices=options(starts,current)
-            for i,c in enumerate(choices):
-                if c and values[i] not in c: values[i]=c[0]
-            for event in pygame.event.get():
-                if event.type==pygame.QUIT: return None
-                if event.type==pygame.KEYDOWN:
-                    if event.key==pygame.K_ESCAPE: return None
-                    if event.key==pygame.K_RETURN:
-                        selection=launch(current,starts,error)
-                        if selection: return selection
-                    if event.key==pygame.K_BACKSPACE: query=query[:-1];selected=offset=0
-                    elif event.key==pygame.K_UP: change(-1)
-                    elif event.key==pygame.K_DOWN: change(1)
-                    elif event.key==pygame.K_PAGEUP: change(-page)
-                    elif event.key==pygame.K_PAGEDOWN: change(page)
-                elif event.type==pygame.TEXTINPUT: query=(query+event.text)[:100];selected=offset=0
-                elif event.type==pygame.MOUSEWHEEL: change(-event.y*3)
-                elif event.type==pygame.MOUSEBUTTONDOWN and event.button==1:
-                    if cancel_rect.collidepoint(event.pos): return None
-                    if start_rect.collidepoint(event.pos):
-                        selection=launch(current,starts,error)
-                        if selection: return selection
-                    elif list_rect.collidepoint(event.pos):
-                        i=offset+(event.pos[1]-list_rect.y)//36
-                        if i<len(rows): selected=i
-                    else:
-                        for i,c in enumerate(choices):
-                            r=pygame.Rect(600,444+i*45,496,41)
-                            if r.collidepoint(event.pos) and c:
-                                values[i]=c[(c.index(values[i])+(-1 if event.pos[0]<r.centerx else 1))%len(c)]
-            rows=filtered()
-            current=rows[selected] if rows and selected<len(rows) else None
-            image,starts,notice,error=details(current) if current else (None,{},'','')
-            choices=options(starts,current)
-            for i,c in enumerate(choices):
-                if c and values[i] not in c: values[i]=c[0]
-            screen.fill((20,29,34))
-            show('CHRONOSTORM / SKIRMISH',24,20,title)
-            show(('RED ALERT 2' if edition=='ra2' else "YURI'S REVENGE")+'  |  '+str(len(entries))+' records',600,32,small,(115,190,190))
-            pygame.draw.rect(screen,(40,53,60),(24,76,550,34),border_radius=4)
-            show(query or 'Search map / filename / theater / mode...',32,82,small,limit=530)
-            for i,m in enumerate(rows[offset:offset+page]):
-                r=pygame.Rect(24,120+i*36,550,34)
-                pygame.draw.rect(screen,(44,98,99) if offset+i==selected else (34,45,52),r,border_radius=3)
-                show(m.name,34,r.y+5,font,limit=385)
-                show(f'{m.max_players}P  {m.width}x{m.height}',438,r.y+8,small,limit=126)
-            show(f'{len(rows)} matches  |  {offset+1 if rows else 0}-{min(offset+page,len(rows))}',24,706,small)
-            if warnings: show(warnings[0],24,730,small,(240,186,105),550)
-            pygame.draw.rect(screen,(29,40,46),preview_rect,border_radius=4)
-            if current:
-                show(current.name,600,78,font,limit=496)
-                if image: screen.blit(image,image.get_rect(center=preview_rect.center))
-                else: show(notice or error or 'Preview unavailable',610,222,small,limit=476)
-                show(f'{current.archive} / {current.filename or current.reference}',600,365,small,limit=496)
-                show(f'{current.width} x {current.height} | {current.theater} | {len(starts)} valid starts',600,387,small,limit=496)
-                show(error or ('Source mode: '+(', '.join(current.modes) or 'Unspecified')+' | Battle: FFA'),600,410,small,(240,186,105) if error else (150,185,185),496)
-            else: show('No matching maps',610,222)
-            for i,key in enumerate(keys):
-                r=pygame.Rect(600,444+i*45,496,41)
-                pygame.draw.rect(screen,(37,49,55),r,border_radius=4)
-                value=values[i]
-                if i==1: value='Auto' if value is None else f'Waypoint {value}'
-                show(key,r.x+10,r.y+10,small)
-                show('<  '+str(value)+'  >',r.x+275,r.y+8,font,limit=210)
-            ok=launch(current,starts,error) is not None
-            pygame.draw.rect(screen,(39,105,100) if ok else (50,55,57),start_rect,border_radius=5)
-            show('START BATTLE',697,700)
-            pygame.draw.rect(screen,(50,62,67),cancel_rect,border_radius=5)
-            show('EXIT',988,700)
-            pygame.display.flip()
+            view.clock.tick(30)
+            for e in view.events():
+                action=lobby.event(e)
+                if action=='back':return None
+                if isinstance(action,Selection):return action
+            lobby.draw(view.canvas,skin,view.point(pygame.mouse.get_pos()));view.present()
     finally:
-        pygame.key.stop_text_input()
-        pygame.quit()
+        pygame.key.stop_text_input();pygame.quit()

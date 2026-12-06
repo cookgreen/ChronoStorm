@@ -88,19 +88,31 @@ class Unit:
     def grid_y(self):
         return self.movement.y
 
-    def move_to(self, goal, map_system, blocked):
+    def move_to(self, goal, map_system, blocked, *, bridge_mode=None):
         m=self.movement
-        start=m.path[0] if (m.x,m.y)!=m.cell and m.path else m.cell
-        if hasattr(map_system,'can_reach_static') and not map_system.can_reach_static(self,start,goal):
-            return False
-        blocked = map_system.blocked_for(self) | set(blocked) if hasattr(map_system,'blocked_for') else set(blocked)
-        blocked = anchor_blocked(blocked,map_system.cols,map_system.rows,self.movement.footprint)
-        gate=getattr(map_system,'bridge_gate',lambda unit:None)(self)
-        accepted = self.movement.order(goal, map_system.cols, map_system.rows, blocked,can_step=gate)
-        if accepted:
-            self.goal = goal
-            self.wait_time = 0.0
-        return accepted
+        old_mode=m.bridge_mode
+        if bridge_mode is not None:
+            if not hasattr(map_system,'can_change_bridge_mode') or not map_system.can_change_bridge_mode(self,bridge_mode):
+                return False
+            if map_system.bridge_mode(self,bridge_mode)!=bridge_mode:
+                return False
+            m.bridge_mode=bridge_mode
+        accepted=False
+        try:
+            start=m.path[0] if (m.x,m.y)!=m.cell and m.path else m.cell
+            if hasattr(map_system,'can_reach_static') and not map_system.can_reach_static(self,start,goal):
+                return False
+            blocked = map_system.blocked_for(self) | set(blocked) if hasattr(map_system,'blocked_for') else set(blocked)
+            blocked = anchor_blocked(blocked,map_system.cols,map_system.rows,m.footprint)
+            gate=getattr(map_system,'bridge_gate',lambda unit:None)(self)
+            accepted = m.order(goal,map_system.cols,map_system.rows,blocked,can_step=gate)
+            if accepted:
+                self.goal=goal
+                self.wait_time=0.0
+            return accepted
+        finally:
+            if not accepted:
+                m.bridge_mode=old_mode
 
     def stop(self):
         # Complete an already-reserved segment; never teleport.
@@ -187,19 +199,26 @@ class Unit:
             return self.shp.image(int(self.voxel_time*15),round(self.hull_heading),round(self.turret_heading),self.barrel_elevation)
         return self.shp.frames[self.current_frame % len(self.shp.frames)]
 
+    def _art_rect(self,image,map_system,position):
+        if hasattr(self.shp,'rect_at'):
+            return self.shp.rect_at(image,position)
+        x,y=position
+        return image.get_rect(midbottom=(x,y+map_system.tile_height//2))
+
     def sprite_rect(self, map_system):
         if not self.shp.frames:
             return None
         image = self.sprite_image()
         x, y = self.screen_position(map_system)
-        return image.get_rect(midbottom=(x, y + map_system.tile_height // 2))
+        return self._art_rect(image,map_system,(x,y))
 
     def sprite_probe(self):
         # VoxelSprite uses the same canvas size for every heading/HVA frame.
         if not self.shp.frames:
             return None
         if hasattr(self.shp, 'image'):
-            return self.shp.frames[0]
+            probe=getattr(self.shp,'bounds_probe',None)
+            return probe if probe is not None else self.shp.frames[0]
         return self.shp.frames[self.current_frame % len(self.shp.frames)]
 
     def hit_test(self, pos, map_system):
@@ -208,11 +227,11 @@ class Unit:
             return False
         x, y = self.screen_position(map_system)
         # Reject unrelated units before requesting an expensive voxel raster.
-        rect = probe.get_rect(midbottom=(x, y + map_system.tile_height // 2))
+        rect = self._art_rect(probe,map_system,(x,y))
         if not rect.collidepoint(pos):
             return False
         image = self.sprite_image()
-        return body_pixel_at(image, image.get_rect(midbottom=(x, y + map_system.tile_height // 2)), pos)
+        return body_pixel_at(image, self._art_rect(image,map_system,(x,y)), pos)
 
     def draw(self, surface, map_system):
         if not self.shp.frames:
@@ -220,11 +239,11 @@ class Unit:
         x,y=self.screen_position(map_system)
         # Voxel canvases all have the same dimensions. Cull before CPU rasterization.
         probe=self.sprite_probe()
-        bounds=probe.get_rect(midbottom=(x,y+map_system.tile_height//2))
+        bounds=self._art_rect(probe,map_system,(x,y))
         if not surface.get_rect().colliderect(bounds.inflate(48,32)):
             return
         image=self.sprite_image()
-        rect=image.get_rect(midbottom=(x,y+map_system.tile_height//2))
+        rect=self._art_rect(image,map_system,(x,y))
         if self.selected:
             x, y = self.screen_position(map_system)
             pygame.draw.ellipse(surface, (80, 255, 80),
@@ -232,7 +251,7 @@ class Unit:
         surface.blit(image, rect)
         if self.selected:
             # SHP frames have transparent padding; select the actual sprite.
-            visible=image.get_bounding_rect(min_alpha=1).move(rect.x,rect.y).inflate(4,4)
+            visible=image.get_bounding_rect(min_alpha=128).move(rect.x,rect.y).inflate(4,4)
             if visible.width>4 and visible.height>4:
                 n=max(2,min(7,visible.width//3,visible.height//3))
                 for x,y,dx,dy in ((visible.left,visible.top,1,1),(visible.right-1,visible.top,-1,1),(visible.left,visible.bottom-1,1,-1),(visible.right-1,visible.bottom-1,-1,-1)):
@@ -240,7 +259,7 @@ class Unit:
                     pygame.draw.line(surface,(80,255,80),(x,y),(x,y+dy*n))
         if self.selected or self.health < self.max_health:
             width = max(16, min(40, rect.width))
-            art_bounds=image.get_bounding_rect(min_alpha=1).move(rect.x,rect.y)
+            art_bounds=image.get_bounding_rect(min_alpha=128).move(rect.x,rect.y)
             bar = pygame.Rect(art_bounds.centerx-width//2, art_bounds.top-6, width, 4)
             pygame.draw.rect(surface, (45,45,45), bar)
             ratio = max(0, min(1, self.health/max(1,self.max_health)))

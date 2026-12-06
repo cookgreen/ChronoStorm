@@ -14,6 +14,7 @@ class World:
         self.hovered_grid = (-1, -1)
         self.map_markers = []
         self.static_art = []
+        self.bridge_art = {}
         self.ore = {}
         self.player_owner = 'Player'
         self.allies = set()
@@ -160,36 +161,83 @@ class World:
                 u.attack_target = None
                 u.stop()
 
+    def occupancy_key(self, unit, cell):
+        key=getattr(self.map,'occupancy_key',None)
+        return key(unit,cell) if key else (*cell,0)
+
+    def occupied_keys(self, unit):
+        return {self.occupancy_key(unit,c) for c in occupied_cells(unit.movement)}
+
     def occupied_by_others(self, unit):
-        return set().union(*(occupied_cells(other.movement)
-                             for other in self.units if other is not unit))
+        return {(x,y) for other in self.units if other is not unit and other.health>0
+                for x,y,level in self.occupied_keys(other)
+                if self.occupancy_key(unit,(x,y))==(x,y,level)}
+
+    def set_bridge_intact(self, cell, intact):
+        """Change a validated whole-span state; invalidate deck routes only."""
+        if type(intact) is not bool:
+            raise ValueError('Bridge state must be boolean')
+        if not self.map.set_bridge_intact(cell,intact):
+            return False
+        if intact:
+            return True
+        span=self.map.bridges.span_by_cell[cell]
+        affected={c for c,key in self.map.bridges.span_by_cell.items() if key==span}
+        for u in self.units:
+            if u.health<=0 or self.map.bridge_mode(u)!='deck':
+                continue
+            if occupied_cells(u.movement)&affected:
+                # A deck unit occupying a collapsed segment cannot stay suspended.
+                self.casualties+=1
+                u.health=0
+                u.movement.path.clear()
+                u.goal=None
+            elif any(c in affected for c in u.movement.path):
+                u.stop()
+                u.goal=None
+        return True
 
     def move_selected(self, pos):
-        target = self.map.screen_to_grid(*pos)
+        pick=getattr(self.map,'screen_to_surface',None)
+        target,mode=pick(*pos) if pick else (self.map.screen_to_grid(*pos),None)
+        return self.move_selected_to(target,mode)
+
+    def move_selected_to(self,target,mode=None):
         if not self.map.contains(target):
             return False
-        blocked = self.blocked_cells()
         selected = [u for u in self.units if u.selected and self.controllable(u)]
         selected.sort(key=lambda u: ((u.grid_x-target[0])**2 +
                                      (u.grid_y-target[1])**2))
         accepted = False
         for unit in selected:
             m = unit.movement
-            start = m.path[0] if (m.x, m.y) != m.cell and m.path else m.cell
-            occupied = self.occupied_by_others(unit)
-            blocked = self.blocked_cells(unit) | occupied
-            reserved = set(occupied)
-            for other in self.units:
-                if other is not unit and other.goal is not None and other.health>0:
-                    reserved.update(footprint_cells(other.goal,other.movement.footprint))
-            slot = choose_slot(start, target, self.map.cols, self.map.rows,
-                               anchor_blocked(blocked,self.map.cols,self.map.rows,unit.movement.footprint),
-                               anchor_blocked(reserved,self.map.cols,self.map.rows,unit.movement.footprint),
-                               can_step=getattr(self.map,'bridge_gate',lambda unit:None)(unit))
-            if slot is not None:
-                if unit.move_to(slot, self.map, blocked):
+            old_mode=getattr(m,'bridge_mode','auto')
+            changed=False
+            success=False
+            if mode is not None:
+                if not self.map.can_change_bridge_mode(unit,mode) or self.map.bridge_mode(unit,mode)!=mode:
+                    continue
+                m.bridge_mode=mode
+                changed=True
+            try:
+                start = m.path[0] if (m.x, m.y) != m.cell and m.path else m.cell
+                occupied = self.occupied_by_others(unit)
+                blocked = self.blocked_cells(unit) | occupied
+                reserved = set(occupied)
+                for other in self.units:
+                    if other is not unit and other.goal is not None and other.health>0:
+                        reserved.update(c for c in footprint_cells(other.goal,other.movement.footprint)
+                                        if self.occupancy_key(unit,c)==self.occupancy_key(other,c))
+                slot = choose_slot(start, target, self.map.cols, self.map.rows,
+                                   anchor_blocked(blocked,self.map.cols,self.map.rows,m.footprint),
+                                   anchor_blocked(reserved,self.map.cols,self.map.rows,m.footprint),
+                                   can_step=getattr(self.map,'bridge_gate',lambda unit:None)(unit))
+                if slot is not None and unit.move_to(slot,self.map,blocked):
                     unit.attack_target = None
-                    accepted = True
+                    accepted=success=True
+            finally:
+                if changed and not success:
+                    m.bridge_mode=old_mode
         return accepted
 
     def update(self, mouse_pos, is_ui_hovered, dt=0.0):
@@ -200,12 +248,12 @@ class World:
         t1=perf_counter()
         self.units[:] = [u for u in self.units if u.health > 0]
         building_cells={(x,y) for b in self.buildings for x in range(b.grid_x,b.grid_x+b.width_tiles) for y in range(b.grid_y,b.grid_y+b.height_tiles)}
-        reservations=Counter(c for u in self.units for c in occupied_cells(u.movement))
+        reservations=Counter(c for u in self.units for c in self.occupied_keys(u))
         shift=self._retry_cursor%max(1,len(self.units))
         ordered=self.units[shift:]+self.units[:shift]
         self._retry_cursor+=1
         for unit in ordered:
-            for c in occupied_cells(unit.movement):
+            for c in self.occupied_keys(unit):
                 reservations[c]-=1
                 if reservations[c]<=0: del reservations[c]
             terrain=self.map.blocked_for(unit)
@@ -218,10 +266,15 @@ class World:
                 unit.move_to(unit.goal, self.map, terrain | building_cells | self.occupied_by_others(unit))
                 unit.wait_time = 0.0
             def can_enter(start, end):
-                return (getattr(self.map,'step_allowed',lambda *a:True)(unit,start,end)
-                        and footprint_segment_clear(start,end,unit.movement.footprint,self.map.cols,self.map.rows,terrain,building_cells,reservations))
+                if not getattr(self.map,'step_allowed',lambda *a:True)(unit,start,end):
+                    return False
+                # The footprint check queries reservations only for swept cells.
+                class LayerReservations:
+                    def __contains__(_,cell):
+                        return self.occupancy_key(unit,cell) in reservations
+                return footprint_segment_clear(start,end,unit.movement.footprint,self.map.cols,self.map.rows,terrain,building_cells,LayerReservations())
             unit.update(dt, self.map, can_enter)
-            reservations.update(occupied_cells(unit.movement))
+            reservations.update(self.occupied_keys(unit))
         t2=perf_counter()
         self.shots = [(shot,ttl-dt) for shot,ttl in self.shots if ttl > dt]
         self.shots.extend((shot,.12) for shot in combat_step(self.units,dt,self.allies,self.buildings,self.intelligence.sees if self.intelligence is not None else None))
@@ -285,7 +338,15 @@ class World:
                 continue
             if self.visibility is not None and cell not in self.visibility.visible:
                 continue
-            add(sum(cell), 0, 'static', (cell, frame))
+            is_bridge=(getattr(self,'bridge_art',{}).get(cell) is frame)
+            if is_bridge and cell in self.map.bridges.cells:
+                if self.map.bridges.intact(cell):
+                    # A bridge frame can extend over several adjacent cells.
+                    # Order the complete span before its deck occupants.
+                    depth=self.map.bridges.span_depth[cell]+(sum(cell)-self.map.bridges.span_depth[cell])*.001
+                    add(depth, 1, 'static', (cell, frame))
+            else:
+                add(sum(cell), 0, 'static', (cell, frame))
 
         visible_buildings = [b for b in self.buildings
                              if self.visibility is None or self.controllable(b) or self.visibility.sees(b)]
@@ -306,9 +367,17 @@ class World:
                             (building, index))
 
         for unit in self.units:
-            if self.visibility is not None and not self.controllable(unit) and not self.visibility.sees(unit):
+            if unit.health<=0 or (self.visibility is not None and not self.controllable(unit) and not self.visibility.sees(unit)):
                 continue
-            add(self.draw_depth(unit), 4, 'unit', unit)
+            depth=self.draw_depth(unit)
+            if hasattr(self.map,'bridges'):
+                on_span=[c for c in occupied_cells(unit.movement) if self.map.bridges.intact(c)]
+                if on_span:
+                    if self.map.bridge_mode(unit)=='ground':
+                        depth=min(depth,min(map(sum,on_span))-.01)
+                    else:
+                        depth=max(depth,max(self.map.bridges.span_depth[c] for c in on_span)+.01)
+            add(depth, 4, 'unit', unit)
 
         for _, _, _, kind, payload in sorted(queue, key=lambda item:(item[0], item[1], item[2])):
             if kind == 'static':

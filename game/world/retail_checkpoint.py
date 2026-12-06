@@ -16,7 +16,8 @@ from game.world.skirmish_state import save
 from game.world.combat import hostile
 from game.world.campaign import CampaignSession
 
-VERSION = 1
+VERSION = 2
+SUPPORTED_VERSIONS = (1,2)
 LIMIT = 32_000_000
 UNIT_NUMBERS = ('cooldown','chase_retry','wait_time','fire_time','animation_time',
                 'voxel_time','hull_heading','turret_heading','barrel_elevation',
@@ -51,7 +52,7 @@ def load(path):
     require(len(raw)<=LIMIT,'Checkpoint exceeds size limit')
     data=json.loads(raw)
     require(isinstance(data,dict) and data.get('format')=='chronostorm-retail'
-            and type(data.get('version')) is int and data.get('version')==VERSION,'Unsupported retail checkpoint')
+            and type(data.get('version')) is int and data.get('version') in SUPPORTED_VERSIONS,'Unsupported retail checkpoint')
     return data
 
 
@@ -127,6 +128,7 @@ def snapshot(engine):
     ids={id(a):i for i,a in enumerate(units+buildings)}
     refs=lambda table: [[list(c),ids[id(u)]] for c,u in table.items() if id(u) in ids]
     return dict(format='chronostorm-retail',version=VERSION,identity=engine.checkpoint_identity,
+        bridge_broken=sorted(w.map.bridges.broken),
         match=dict(elapsed=s.elapsed,result=s.result,paused=s.paused),
         campaign=encode_campaign(s) if isinstance(s,CampaignSession) else None,
         houses={k:dict(credits=h.credits,country=h.country,tech=h.tech_level,
@@ -135,6 +137,7 @@ def snapshot(engine):
                 for k,h in e.houses.items()},
         units=[dict(type=u.unit_type.id,owner=u.owner,health=u.health,cell=u.movement.cell,
                     pos=(u.grid_x,u.grid_y),path=list(u.movement.path),direction=u.movement.direction,
+                    bridge_mode=u.movement.bridge_mode,
                     heading=u.movement.heading,goal=u.goal,target=ids.get(id(u.attack_target)),
                     selected=u.selected,facing=u.facing,frame=u.current_frame,prone=u.prone,
                     animation_state=u.animation_state,map_facing=u.map_facing,
@@ -172,7 +175,7 @@ def restore(engine,data):
     Caller must discard this new engine on failure; do not apply to a live
     session. Static terrain/art has already been loaded from the same source.
     """
-    require(data.get('format')=='chronostorm-retail' and type(data.get('version')) is int and data.get('version')==VERSION,
+    require(data.get('format')=='chronostorm-retail' and type(data.get('version')) is int and data.get('version') in SUPPORTED_VERSIONS,
             'Unsupported retail checkpoint')
     require(data['identity']==engine.checkpoint_identity,'Map/setup/rules identity mismatch')
     w,e,s=engine.game_world,engine.game_state,engine.match
@@ -189,6 +192,15 @@ def restore(engine,data):
         require(isinstance(v,str) and v.casefold() in e.houses
                 or isinstance(v,str) and v.casefold() in ('neutral','special'),'Unknown owner')
         return v
+    # Restore span state before validating any unit paths or layer reservations.
+    broken_rows=data['bridge_broken'] if data['version']==2 else []
+    broken=[cell(c) for c in broken_rows]
+    require(len(set(broken))==len(broken) and set(broken)<=set(w.map.bridges.span_by_cell.values()),
+            'Invalid broken bridge identifiers')
+    for key in list(w.map.bridges.broken):
+        w.map.set_bridge_intact(key,True)
+    for key in broken:
+        w.map.set_bridge_intact(key,False)
     # Rebuild from registry; do not trust serialized asset paths or statistics.
     original_houses=set(e.houses)
     require(set(data['houses'])==original_houses,'House definitions changed')
@@ -217,11 +229,16 @@ def restore(engine,data):
                     'Invalid animation track reference')
             b._last_tracks.append(track if mark=='normal' else track.damaged if mark=='damaged' else None)
         w.add_building(b)
+    unit_occupied=set()
     for row in data['units']:
         start=cell(row['cell'])
         u=e.create_unit(row['type'],*start); u.owner=owner(row['owner'])
         u.health=number(row['health'],1,u.max_health)
         m=u.movement
+        mode=row['bridge_mode'] if data['version']==2 else 'auto'
+        require(mode in ('auto','ground','deck'),'Invalid bridge mode')
+        require(mode=='auto' or w.map.bridge_mode(u,mode)==mode,'Incompatible bridge mode')
+        m.bridge_mode=mode
         require(len(row['path'])<=w.map.rows*w.map.cols,'Path exceeds map size')
         m.path=deque(cell(c) for c in row['path'])
         previous=start
@@ -237,8 +254,11 @@ def restore(engine,data):
             require(0<f<1 and abs(m.x-start[0]-dx*f)<1e-6
                     and abs(m.y-start[1]-dy*f)<1e-6,'Position outside active segment')
         cells=occupied_cells(m)
-        require(not occupied&cells and all(w.map.contains(c) for c in cells),'Overlapping occupancy')
-        occupied.update(cells)
+        keys=w.occupied_keys(u)
+        require(not occupied&cells and not unit_occupied&keys and all(w.map.contains(c) for c in cells),'Overlapping occupancy')
+        require(not any(c in w.map.bridges.cells and c in w.map.blocked_for(u) for c in cells|set(m.path)),
+                'Blocked bridge cell in movement state')
+        unit_occupied.update(keys)
         m.direction=tuple(number(v,-2,2) for v in row['direction'])
         require(len(m.direction)==2,'Invalid direction')
         m.heading=number(row['heading'],0,360)

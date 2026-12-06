@@ -4,7 +4,12 @@ Lighting uses geometry-derived exposed-face normals, not the original
 Westwood indexed normal table. Projection and attachment offsets are provisional.
 """
 from collections import OrderedDict
-from math import cos,sin,pi,sqrt
+from collections.abc import Sequence
+from operator import index as integer_index
+from math import cos,sin,pi,sqrt,ceil,hypot
+from itertools import product
+from parsers.voxel_pose import (MODEL_PIXELS, steps, limb_matrix, transform, normal_transform,
+    direction, rotation, rotate2, attachment_offset, LEPTON_TO_MODEL)
 import pygame
 from parsers.voxel import Vxl,Hva
 
@@ -25,6 +30,7 @@ def surface_points(model):
     for limb in model.limbs:
         occupied={(x,y,z) for x,y,z,_,_ in limb.voxels}
         points=[]
+        stride=steps(limb)
         for x,y,z,color,_ in limb.voxels:
             exposed=[(dx,dy,dz) for dx,dy,dz in ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1))
                      if (x+dx,y+dy,z+dz) not in occupied]
@@ -33,88 +39,163 @@ def surface_points(model):
             n=tuple(sum(v[i] for v in exposed) for i in range(3))
             length=sqrt(sum(v*v for v in n))
             n=tuple(v/length for v in n) if length else exposed[0]
-            points.append((x,y,z,color,n))
+            coords=tuple(a+(p+.5)*step for a,p,step in zip(limb.minimum,(x,y,z),stride))
+            points.append((*coords,color,n))
         result.append((limb,points))
     return result
 
 
+def model_extent(limb, motion, role):
+    """Conservative bounds over every authored pose, including independent yaw."""
+    radius=zmax=0.0
+    frames=motion.frames if motion else 1
+    corners=tuple(product(*zip(limb.minimum,limb.maximum)))
+    for f in range(frames):
+        m=limb_matrix(limb,motion,f)
+        for corner in corners:
+            x,y,z=transform(m,corner)
+            if role=='barrel':
+                # Barrel elevation is currently an independent +/-15 degree pitch
+                # about the local rear-centre attachment (not a native pivot claim).
+                pivot=transform(m,(limb.minimum[0],(limb.minimum[1]+limb.maximum[1])/2,
+                                    (limb.minimum[2]+limb.maximum[2])/2))
+                r=hypot(x-pivot[0],z-pivot[2])
+                radius=max(radius,hypot(abs(pivot[0])+r,y))
+                zmax=max(zmax,abs(pivot[2])+r)
+            else:
+                radius=max(radius,hypot(x,y))
+                zmax=max(zmax,abs(z))
+    return radius,zmax
+
+
+class HeadingFrames(Sequence):
+    """Compatibility view of the eight base poses; rasterize only on demand."""
+    def __init__(self,sprite):
+        self.sprite=sprite
+
+    def __len__(self):
+        return 8
+
+    def __getitem__(self,index):
+        if isinstance(index,slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        index=integer_index(index)
+        if index<0:
+            index+=len(self)
+        if not 0<=index<len(self):
+            raise IndexError(index)
+        return self.sprite.image(0,index*4,index*4,0)
+
+
 class VoxelSprite:
+    """Stable world-sized canvas and shared body/turret/barrel depth buffer."""
+    CACHE_BYTES=8*1024*1024
+
     def __init__(self, vxl, hva, palette=None, turret=None, barrel=None, turret_offset=0):
         self.parts=[]
         for role,pair in [('body',(vxl,hva)),('turret',turret),('barrel',barrel)]:
             if pair is None: continue
             model=Vxl(pair[0])
             motion=Hva(pair[1]) if pair[1] else None
+            if motion and set(motion.names)!={limb.name for limb in model.limbs}:
+                raise ValueError('VXL/HVA limb mismatch: '+role)
             self.parts.append((role,model,motion,surface_points(model)))
         self.palette=palette or self.parts[0][1].palette
         self.turret_offset=turret_offset
         self.cache=OrderedDict()
         self.frame_count=max((motion.frames for _,_,motion,_ in self.parts if motion),default=1)
-        # Constant scale and origin across every direction and HVA frame.
-        radius=max((sqrt(sum(max(abs(a),abs(b))**2 for a,b in zip(l.minimum,l.maximum)))
-                    for _,model,_,_ in self.parts for l in model.limbs),default=1)
-        self.scale=min(4,29/max(1,radius+abs(turret_offset)))
-        self.frames=[self.image(0,d*4,d*4,0) for d in range(8)]
+        # Individual motion lengths are independent; do not wrap all parts
+        # at the longest animation's length.
+        self.scale=MODEL_PIXELS
+        offset=abs(attachment_offset(turret_offset,0)[0])
+        r=z=0.
+        for role,model,motion,_ in self.parts:
+            for limb in model.limbs:
+                pr,pz=model_extent(limb,motion,role)
+                r=max(r,pr+(offset if role!='body' else 0))
+                z=max(z,pz)
+        # Reserve room for the projected geometry and its ground-plane shadow.
+        hx=max(40,ceil((r+z*.65)*self.scale)+5)
+        hy=max(40,ceil((r*.5+z)*self.scale)+5)
+        if max(hx,hy)>256:
+            raise ValueError('Voxel bounds exceed supported canvas')
+        self.canvas_size=(2*hx,2*hy)
+        self.ground_anchor=(hx,hy)
+        self.cache_limit=max(8,min(128,self.CACHE_BYTES//(4*self.canvas_size[0]*self.canvas_size[1])))
+        self.frames=HeadingFrames(self)
+        self.bounds_probe=pygame.Surface(self.canvas_size,pygame.SRCALPHA)
+
+    def rect_at(self,image,position):
+        return image.get_rect(topleft=(round(position[0]-self.ground_anchor[0]),
+                                       round(position[1]-self.ground_anchor[1])))
 
     def image(self, frame, hull, turret, elevation=0):
-        frame=int(frame)%self.frame_count
+        frame=int(frame)
         hull=int(hull)%32;turret=int(turret)%32
         elevation=max(-2,min(2,int(elevation)))
-        key=(frame,hull,turret,elevation)
+        frame_key=tuple(frame%m.frames if m else 0 for _,_,m,_ in self.parts)
+        key=(frame_key,hull,turret,elevation)
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
-        out=pygame.Surface((80,80),pygame.SRCALPHA)
-        depth=[float('-inf')]*6400
-        shadow=pygame.Surface((80,80),pygame.SRCALPHA)
+        width,height=self.canvas_size
+        ox,oy=self.ground_anchor
+        out=pygame.Surface(self.canvas_size,pygame.SRCALPHA)
+        depth=[float('-inf')]*(width*height)
+        shadow=pygame.Surface(self.canvas_size,pygame.SRCALPHA)
         for role,model,motion,limbs in self.parts:
-            angle=(hull if role=='body' else turret)*pi/16
-            offset=rotate(self.turret_offset,0,hull*pi/16) if role!='body' else (0,0)
+            ca,sa=rotation(hull if role=='body' else turret)
+            offset=attachment_offset(self.turret_offset,hull) if role!='body' else (0,0)
+            pitch=elevation*pi/24 if role=='barrel' else 0.
+            cp,sp=cos(pitch),sin(pitch)
             for limb,points in limbs:
-                sf=tuple((b-a)/n for a,b,n in zip(limb.minimum,limb.maximum,limb.size))
-                m=motion.matrix(frame,limb.name) if motion else limb.matrix
-                t=tuple(m[i*4+3]*(limb.scale*sf[i] if motion else 1) for i in range(3))
-                # Normals repeat across many exposed voxels. Reuse lighting
-                # within this limb, frame and heading without changing shading.
-                shades = {}
+                m=limb_matrix(limb,motion,frame)
+                nm=normal_transform(m)
+                pivot=transform(m,(limb.minimum[0],(limb.minimum[1]+limb.maximum[1])/2,
+                                   (limb.minimum[2]+limb.maximum[2])/2))
+                # Sample footprint from transformed voxel axes, not model radius.
+                # An orthographic splat is approximate; use the projected cell
+                # extent to avoid gaps for rotated or non-unit-sized voxels.
+                ext=[0.,0.]
+                for j,step in enumerate(steps(limb)):
+                    x,y,z=(m[j]*step,m[4+j]*step,m[8+j]*step)
+                    if pitch: x,z=rotate2(x,z,cp,sp)
+                    x,y=rotate2(x,y,ca,sa)
+                    ext[0]+=abs(x)*self.scale
+                    ext[1]+=abs(y*.5-z)*self.scale
+                sw,sh=(max(1,min(8,ceil(v))) for v in ext)
+                shades={}
                 for x,y,z,color,n in points:
-                    v=tuple(a+(p+.5)*s for a,p,s in zip(limb.minimum,(x,y,z),sf))
-                    X,Y,Z=(sum(m[i*4+j]*v[j] for j in range(3))+t[i] for i in range(3))
-                    if role=='barrel':
-                        a=elevation*pi/24
-                        X,Z=rotate(X,Z,a)
-                    X,Y=rotate(X,Y,angle)
+                    X,Y,Z=transform(m,(x,y,z))
+                    if pitch:
+                        X,Z=rotate2(X-pivot[0],Z-pivot[2],cp,sp)
+                        X+=pivot[0];Z+=pivot[2]
+                    X,Y=rotate2(X,Y,ca,sa)
                     X+=offset[0];Y+=offset[1]
                     d=Y+Z*.5
-                    px=round(40+X*self.scale);py=round(45+(Y*.5-Z)*self.scale)
-                    # Project the actual rotated geometry onto a ground plane.
-                    # Keep the shadow aligned with the same cached frame/heading.
-                    sx=round(40+(X+max(0,Z)*.65)*self.scale)
-                    sy=round(45+(Y+max(0,Z)*.35)*.5*self.scale)
-                    size=max(1,min(4,round(self.scale)))
-                    pygame.draw.rect(shadow,(0,0,0,100),(sx-size//2,sy-size//2,size,size))
-                    shade_key = (color, n)
-                    rgb = shades.get(shade_key)
+                    px=round(ox+X*self.scale);py=round(oy+(Y*.5-Z)*self.scale)
+                    sx=round(ox+(X+max(0,Z)*.65)*self.scale)
+                    sy=round(oy+(Y+max(0,Z)*.35)*.5*self.scale)
+                    pygame.draw.rect(shadow,(0,0,0,100),(sx-sw//2,sy-sh//2,sw,sh))
+                    shade_key=(color,n)
+                    rgb=shades.get(shade_key)
                     if rgb is None:
-                        nx,ny,nz=(sum(m[i*4+j]*n[j] for j in range(3)) for i in range(3))
-                        if role=='barrel':
-                            nx,nz=rotate(nx,nz,elevation*pi/24)
-                        nx,ny=rotate(nx,ny,angle)
+                        nx,ny,nz=direction(nm,n)
+                        if pitch: nx,nz=rotate2(nx,nz,cp,sp)
+                        nx,ny=rotate2(nx,ny,ca,sa)
                         length=max(1e-6,sqrt(nx*nx+ny*ny+nz*nz))
                         rgb=lit_rgb(self.palette[color],(-.4*nx-.5*ny+.768*nz)/length)
                         shades[shade_key]=rgb
-                    size=max(1,min(4,round(self.scale)))
-                    for yy in range(max(0,py-size//2),min(80,py-size//2+size)):
-                        for xx in range(max(0,px-size//2),min(80,px-size//2+size)):
-                            i=yy*80+xx
+                    for yy in range(max(0,py-sh//2),min(height,py-sh//2+sh)):
+                        for xx in range(max(0,px-sw//2),min(width,px-sw//2+sw)):
+                            i=yy*width+xx
                             if d>depth[i]:
                                 depth[i]=d
                                 out.set_at((xx,yy),rgb)
         shadow.blit(out,(0,0))
-        out=shadow
-        self.cache[key]=out
-        if len(self.cache)>128: self.cache.popitem(last=False)
-        return out
+        self.cache[key]=shadow
+        if len(self.cache)>self.cache_limit: self.cache.popitem(last=False)
+        return shadow
 
 
 def sprite_from_voxel(vxl,hva,palette=None,*,turret=None,barrel=None,turret_offset=0):

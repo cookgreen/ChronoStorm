@@ -147,8 +147,8 @@ class ScenarioData:
     def _operation(self, value, action, declared):
         name,*args=fields(value)
         name=name.casefold()
-        lengths = ({'set':2,'message':1,'enable':1,'disable':1,'win':0,'lose':0} if action
-                   else {'elapsed':1,'variable':2,'waypoint':2,'celltag':2,'house_empty':1,'always':0})
+        lengths = ({'set':2,'message':1,'enable':1,'disable':1,'win':0,'lose':0,'bridge':2} if action
+                   else {'elapsed':1,'variable':2,'waypoint':2,'celltag':2,'house_empty':1,'always':0,'bridge_intact':2})
         if name not in lengths or len(args)!=lengths[name] or any(not a for a in args):
             raise ValueError(f'Unsupported or malformed RB10 operation: {value!r}')
         if name in ('set','variable'):
@@ -156,6 +156,11 @@ class ScenarioData:
             if n not in self.variables:
                 raise ValueError(f'Undefined mission variable {n}')
             args=[n,bool(integer(args[1],'boolean',0,1))]
+        elif name in ('bridge','bridge_intact'):
+            n=integer(args[0],'bridge waypoint',0,MAX_WAYPOINT)
+            if n not in self.waypoints:
+                raise ValueError(f'Undefined bridge waypoint {n}')
+            args=[n,bool(integer(args[1],'bridge intact',0,1))]
         elif name=='elapsed':
             args=[seconds(args[0])]
         elif name=='waypoint':
@@ -195,6 +200,12 @@ class CampaignSession(MatchSession):
         self._initialized = False
         self._known_houses = set(names)
         for trigger in scenario.triggers.values():
+            for operation in trigger.events+trigger.actions:
+                if operation.name in ('bridge','bridge_intact'):
+                    bridge_cell=scenario.waypoints[operation.args[0]]
+                    decks=getattr(getattr(economy.world,'map',None),'bridges',None)
+                    if decks is None or bridge_cell not in decks.cells:
+                        raise ValueError(f'Waypoint {operation.args[0]} does not identify a validated bridge')
             for event in trigger.events:
                 if event.name in ('waypoint','celltag','house_empty') and event.args[0] not in self._known_houses:
                     raise ValueError(f'Unknown mission house {event.args[0]}')
@@ -207,6 +218,7 @@ class CampaignSession(MatchSession):
     def _test(self,event,world,variables):
         n,a=event.name,event.args
         if n=='always': return True
+        if n=='bridge_intact': return world.map.bridges.intact(self.scenario.waypoints[a[0]])==a[1]
         if n=='elapsed': return self.elapsed+1e-9>=a[0]
         if n=='variable': return variables[a[0]]==a[1]
         if n=='waypoint': return self._units_on(world,a[0],{self.scenario.waypoints[a[1]]})
@@ -224,6 +236,8 @@ class CampaignSession(MatchSession):
         elif n in ('enable','disable'):
             self.enabled[a[0]]=n=='enable'
             self.previous[a[0]]=False
+        elif n=='bridge':
+            self.economy.world.set_bridge_intact(self.scenario.waypoints[a[0]],a[1])
         elif n in ('win','lose'):
             self.result='victory' if n=='win' else 'defeat'
 
