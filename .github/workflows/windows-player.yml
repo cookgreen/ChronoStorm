@@ -1,0 +1,37 @@
+name: ChronoStorm Windows Player Build
+on:
+  workflow_dispatch:
+  push:
+    branches: ['build/windows-player']
+    paths:
+      - '.github/workflows/windows-player.yml'
+      - 'windows_player.py'
+      - 'build_windows.ps1'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: 'x64'
+      - name: Build portable player
+        shell: pwsh
+        run: ./build_windows.ps1
+      - name: Smoke test frozen application
+        shell: pwsh
+        run: |
+          $env:SDL_VIDEODRIVER = 'dummy'
+          $env:SDL_AUDIODRIVER = 'dummy'
+          & ./dist/ChronoStorm/ChronoStorm.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Frozen smoke test failed: $LASTEXITCODE" }
+      - name: Upload Windows player
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChronoStorm-v0.1.0-Windows-x64
+          path: dist/ChronoStorm/
+          if-no-files-found: error
