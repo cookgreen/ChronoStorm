@@ -1,6 +1,6 @@
 <div align="center">
 
-# ChronoStorm
+<img width="1200" alt="1e37eae0-f036-4f33-ae99-c09c120b6403" src="https://github.com/user-attachments/assets/b91e184a-fbae-43ab-b56c-5e96dd3c4428" />
 
 ### Red Alert 2, rebuilt in Python.
 
