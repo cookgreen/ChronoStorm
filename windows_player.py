@@ -1,0 +1,83 @@
+"""Windows player entry point; original game assets are never bundled."""
+import os
+import sys
+import traceback
+from pathlib import Path
+
+ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+
+def has_ra2(path):
+    return path.is_dir() and any(p.is_file() and p.name.lower() == "ra2.mix" for p in path.iterdir())
+
+def choose_args():
+    import tkinter as tk
+    from tkinter import filedialog, messagebox
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        for folder in (ROOT / "assets" / "mix", ROOT):
+            if has_ra2(folder):
+                return ["--menu", "--assets", str(folder), "--edition", "ra2"]
+        while True:
+            choice = messagebox.askyesnocancel(
+                "ChronoStorm Alpha",
+                "Select your own Red Alert 2 installation?\n\nYes: select the folder containing ra2.mix.\nNo: play the built-in prototype without original assets.\nCancel: exit.",
+                parent=root)
+            if choice is None:
+                return None
+            if not choice:
+                return ["--demo-menu"]
+            selected = filedialog.askdirectory(title="Select Red Alert 2 game folder", parent=root)
+            if not selected:
+                continue
+            if has_ra2(Path(selected)):
+                return ["--menu", "--assets", selected, "--edition", "ra2"]
+            messagebox.showwarning("Missing game files", "Choose the directory containing ra2.mix. language.mix and multi.mix are recommended.", parent=root)
+    finally:
+        root.destroy()
+
+def self_test():
+    import pygame
+    from Crypto.Cipher import Blowfish
+    from parsers.lzo1x import decode_lzo1x
+    from engine.core import EngineCore
+    from game.retail_frontend import run_frontend
+    from game.menu import run_menu
+    from tkinter import Tk
+    import xml.etree.ElementTree as ET
+    assert (ROOT / "data" / "sidebar_sov.py").is_file()
+    ET.parse(ROOT / "data" / "sidebar_sov.xml")
+    pygame.display.init()
+    pygame.display.set_mode((64, 64))
+    pygame.display.quit()
+    print("ChronoStorm packaged runtime smoke test passed.")
+
+def run():
+    os.chdir(ROOT)
+    if sys.argv[1:] == ["--self-test"]:
+        self_test()
+        return
+    if not sys.argv[1:]:
+        args = choose_args()
+        if args is None:
+            return
+        sys.argv[1:] = args
+    from main import main
+    main()
+
+if __name__ == "__main__":
+    try:
+        run()
+    except Exception:
+        log = ROOT / "ChronoStorm-error.log"
+        try:
+            log.write_text(traceback.format_exc(), encoding="utf-8")
+        except OSError:
+            pass
+        traceback.print_exc()
+        try:
+            from tkinter import messagebox
+            messagebox.showerror("ChronoStorm error", "Startup failed. See ChronoStorm-error.log next to the executable.")
+        except Exception:
+            pass
+        raise SystemExit(1)
