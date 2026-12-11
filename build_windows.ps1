@@ -1,0 +1,39 @@
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+python -m pip install -r requirements.txt 'pyinstaller>=6.11,<7'
+if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
+python -m PyInstaller --noconfirm --clean --onedir --console --name ChronoStorm --hidden-import data.sidebar_sov --collect-all Crypto windows_player.py
+if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed' }
+$out = Join-Path $PSScriptRoot 'dist/ChronoStorm'
+# Include only project-owned, Git-tracked runtime resources; never copy assets/mix.
+git ls-files -- data config campaigns | ForEach-Object {
+    $file = $_
+    if ($file -match '\.(mix|mmx|yro|shp|vxl|hva|tmp|pal|bag|idx|wav|ogg|pcx)$') { return }
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return }
+    $target = Join-Path $out $file
+    New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
+    Copy-Item -LiteralPath $file -Destination $target
+}
+New-Item -ItemType Directory -Force -Path (Join-Path $out 'assets/mix') | Out-Null
+Copy-Item LICENSE, README.md -Destination $out
+@'
+ChronoStorm v0.1.0 Alpha - Windows x64 portable player
+
+1. Extract the entire ZIP into a writable folder.
+2. Double-click ChronoStorm.exe. Keep the _internal and data folders next to it.
+3. Select your legally obtained Red Alert 2 directory (ra2.mix, language.mix,
+   multi.mix recommended), or choose No to try the asset-free prototype.
+4. Select Skirmish in the game menu.
+
+No separate Python or Pygame installation is required.
+Original proprietary game archives are not included.
+This is an unsigned early Alpha. Windows may display an unfamiliar-publisher
+warning; verify the source and download from the official project page.
+If startup fails, check the console and ChronoStorm-error.log if present.
+
+Advanced: ChronoStorm.exe --menu --assets "D:\Games\RA2" --edition ra2
+Asset-free: ChronoStorm.exe --demo-menu
+'@ | Set-Content -Encoding utf8 (Join-Path $out 'START-HERE.txt')
+# Keep a text marker so ZIP archives preserve the optional assets folder.
+'Place only your own legally acquired game archives here, or select the installation at startup.' | Set-Content -Encoding utf8 (Join-Path $out 'assets/mix/README.txt')
+Write-Host "Player build: $out"
