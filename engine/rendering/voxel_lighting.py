@@ -8,6 +8,16 @@ from parsers.voxel_pose import direction,rotate2
 PHOBOS_VECTOR=(.201,-.907,-.362)
 LEGACY_VECTOR=(-.4,-.5,.768)
 RETAIL_CANDIDATE=(.201,-.907,.362)
+# Observed YR startup light in native camera basis, not ChronoStorm axes.
+NATIVE_CAMERA_LIGHT=(-.49999943375587463,-.7071059942245483,.49999943375587463)
+
+
+def native_page(normal,draw_matrix,count=32):
+    """Independent diagnostic model for the observed ordinary-unit 3x4 draw basis."""
+    light=tuple(sum(draw_matrix[i+4*j]*NATIVE_CAMERA_LIGHT[j] for j in range(3)) for i in range(3))
+    half=normalize((light[0],light[1],light[2]+1))
+    d=max(0.,dot(normal,light));h=max(0.,dot(normal,half))
+    return min(count-1,max(0,int(16*(d+h/(3-2*h)))))
 
 def normalize(v):
     if len(v)!=3 or not all(isfinite(x) for x in v): raise ValueError('Invalid light/normal vector')
@@ -48,7 +58,8 @@ class VoxelLighting:
             v=tuple(float(x.strip()) for x in raw.split(','))
             if len(v)!=3: raise ValueError('VoxelLightSource expects XYZ')
             vec=(v[0],v[1],-v[2])
-        return cls(mode,vec)
+        # Visual baseline favored model-up viewing for the provisional camera.
+        return cls(mode,vec,(0.,0.,1.) if mode!='legacy' else (0.,-.447214,.894427))
     def section(self,normal,count=32):
         if count<1: raise ValueError('Empty shade table')
         n=normalize(normal)

@@ -243,12 +243,13 @@ class Unit:
         if not surface.get_rect().colliderect(bounds.inflate(48,32)):
             return
         from game.entities.voxel_sprite import VoxelSprite
+        category=getattr(self.unit_type,'category','vehicle')
         if isinstance(self.shp,VoxelSprite) and hasattr(map_system,'light_factors'):
-            factors=map_system.light_factors(self.grid_x,self.grid_y,map_system.unit_height(self))
+            factors=map_system.light_factors(self.grid_x,self.grid_y,map_system.unit_height(self),category)
             image=self.shp.image(int(self.voxel_time*15),round(self.hull_heading),round(self.turret_heading),self.barrel_elevation,factors=factors)
         else:
             image=self.sprite_image()
-            if hasattr(map_system,'tint_art'): image=map_system.tint_art(image,self.grid_x,self.grid_y)
+            if hasattr(map_system,'tint_art'): image=map_system.tint_art(image,self.grid_x,self.grid_y,category)
         rect=self._art_rect(image,map_system,(x,y))
         if self.selected:
             x, y = self.screen_position(map_system)

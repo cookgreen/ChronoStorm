@@ -24,6 +24,7 @@ class MapLighting:
     ground: float=0.
     tint: tuple=(1.,1.,1.)
     lamps: tuple=()
+    unit_lights: tuple=(0.,0.,0.)
     @classmethod
     def from_ini(cls,ini,lamps=()):
         if ini is None: return cls(lamps=tuple(lamps))
@@ -44,10 +45,15 @@ class MapLighting:
             if radius>0 and intensity:
                 x,y=data.normalize(p.x,p.y)
                 lamps.append(Lamp(x,y,radius,intensity,tuple(number(s.get('light'+k+'tint'),1.) for k in ('red','green','blue'))))
-        return cls.from_ini(data.ini,lamps)
+        m=cls.from_ini(data.ini,lamps)
+        settings={**rules.section('AudioVisual'),**data.ini.section('AudioVisual')}
+        extras=tuple(number(settings.get(k),0.) for k in ('extraunitlight','extrainfantrylight','extraaircraftlight'))
+        return cls(m.ambient,m.level,m.ground,m.tint,m.lamps,extras)
     @lru_cache(maxsize=32768)
-    def sample(self,x,y,height=0):
-        ambient=self.ambient-self.ground+self.level*height
+    def sample(self,x,y,height=0,category=None):
+        index={'vehicle':0,'infantry':1,'aircraft':2}.get(category)
+        extra=self.unit_lights[index] if index is not None else 0.
+        ambient=self.ambient-self.ground+self.level*height+extra
         rgb=[ambient*c for c in self.tint]
         for lamp in self.lamps:
             distance=hypot(x-lamp.x,y-lamp.y)

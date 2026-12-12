@@ -21,6 +21,8 @@ def main(argv=None):
     p.add_argument('--mode',choices=('legacy','retail','corrected','custom'),default='retail')
     p.add_argument('--light',nargs=3,type=float);p.add_argument('--specular',type=float,default=3.)
     p.add_argument('--ambient',type=float,default=1.);p.add_argument('--tint',nargs=3,type=float,default=(1.,1.,1.))
+    p.add_argument('--extra-light',type=float,help='Override category ambient addition; default Rules.ini')
+    p.add_argument('--view-vector',nargs=3,type=float)
     p.add_argument('--no-shadow',action='store_true');p.add_argument('--view',action='store_true',help='Open local atlas viewer')
     a=p.parse_args(argv)
     if not a.view: os.environ.setdefault('SDL_VIDEODRIVER','dummy')
@@ -45,14 +47,16 @@ def main(argv=None):
         reg=TypeRegistry.load(assets,loose_dir=a.assets,rules_name=rules,art_name=art)
         raw=assets.get_file('unit'+a.theater+'.pal')
         if not raw: raise FileNotFoundError('Theater unit palette')
-        light=VoxelLighting(a.mode,tuple(a.light or (LEGACY_VECTOR if a.mode=='legacy' else RETAIL_CANDIDATE)),specular=a.specular)
+        light=VoxelLighting(a.mode,tuple(a.light or (LEGACY_VECTOR if a.mode=='legacy' else RETAIL_CANDIDATE)),tuple(a.view_vector or ((0.,-.447214,.894427) if a.mode=='legacy' else (0.,0.,1.))),specular=a.specular)
         factory=UnitFactory(reg,assets,PalParser(raw).colors,light)
         if a.hsv: factory.house_colors[a.owner.casefold()]=hsv_color(a.hsv)
-        factors=MapLighting(ambient=a.ambient,tint=tuple(a.tint)).sample(0,0)
+        extra=tuple(a.extra_light if a.extra_light is not None else reg.rules.get_float('AudioVisual',k,0.) for k in ('ExtraUnitLight','ExtraInfantryLight','ExtraAircraftLight'))
+        environment=MapLighting(ambient=a.ambient,tint=tuple(a.tint),unit_lights=extra)
         rows=[];cell=176
         sheet=pygame.Surface((len(a.headings)*cell, len(a.units)*cell))
         sheet.fill((28,33,39));font=get_font('sans',15)
         for j,identifier in enumerate(a.units):
+            factors=environment.sample(0,0,category=reg.get(identifier).category)
             if not reg.get(identifier).voxel: raise ValueError(identifier+' is not VXL')
             if reg.get(identifier).category=='aircraft':
                 # Lab-only preview: no implication that aircraft gameplay exists.
@@ -89,11 +93,11 @@ def main(argv=None):
                 rows.append(dict(unit=identifier,hull=h,turret=turret,frame=a.frame,elevation=a.elevation,
                                  body_file=stem+'_body.png',anchor=list(s.ground_anchor),bounds=list(rect),
                                  seconds=elapsed,body_pixels=pygame.mask.from_surface(body,127).count(),
-                                 vpl_used=s.vpl is not None,cache_entries=len(s.cache)))
+                                 vpl_used=s.vpl is not None,factors=list(factors),cache_entries=len(s.cache)))
             factory.sprites.clear()
         pygame.image.save(sheet,str(out/'atlas.png'))
         vplraw=assets.get_file('voxels.vpl')
-        manifest=dict(edition=a.edition,theater=a.theater,owner=a.owner,hsv=a.hsv,lighting=asdict(light),factors=factors,
+        manifest=dict(edition=a.edition,theater=a.theater,owner=a.owner,hsv=a.hsv,lighting=asdict(light),ambient=a.ambient,tint=a.tint,unit_lights=extra,
                       palette_sha256=sha256(raw).hexdigest(),vpl_sha256=sha256(vplraw).hexdigest() if vplraw else None,
                       verified_native=False,poses=rows)
         (out/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf8')

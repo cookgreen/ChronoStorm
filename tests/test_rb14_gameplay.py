@@ -63,7 +63,7 @@ class GameplayTests(unittest.TestCase):
         limb=NS(voxels=((0,0,0,40,1),),size=(1,1,1),minimum=(0,0,0),maximum=(1,1,1),normal_type=4)
         point=surface_points(NS(limbs=[limb]))[0][1][0]
         self.assertEqual(point[-1],indexed_normal(4,1))
-        self.assertEqual(len(__import__('parsers.voxel_normals',fromlist=['NORMALS']).NORMALS[4]),244)
+        self.assertEqual(len(__import__('parsers.voxel_normals',fromlist=['NORMALS']).NORMALS[4]),245)
 
     def test_vpl_exact_table_indices(self):
         data=struct.pack('<4I',16,31,32,0)+bytes(768)+b''.join(bytes((i+j)%256 for j in range(256)) for i in range(32))

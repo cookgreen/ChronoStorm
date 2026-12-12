@@ -42,7 +42,8 @@ def surface_points(model):
             n=tuple(sum(v[i] for v in exposed) for i in range(3))
             length=sqrt(sum(v*v for v in n))
             n=tuple(v/length for v in n) if length else exposed[0]
-            n=indexed_normal(getattr(limb,'normal_type',0),normal_index) or n
+            kind=getattr(limb,'normal_type',0)
+            n=(0.,0.,0.) if kind in (2,4) and normal_index>=253 else (indexed_normal(kind,normal_index) or n)
             coords=tuple(a+(p+.5)*step for a,p,step in zip(limb.minimum,(x,y,z),stride))
             points.append((*coords,color,n))
         result.append((limb,points))
@@ -101,8 +102,9 @@ class VoxelSprite:
             if pair is None: continue
             model=Vxl(pair[0])
             motion=Hva(pair[1]) if pair[1] else None
-            if motion and set(motion.names)!={limb.name for limb in model.limbs}:
-                raise ValueError('VXL/HVA limb mismatch: '+role)
+            if motion:
+                try: motion.bind_limbs(limb.name for limb in model.limbs)
+                except ValueError as exc: raise ValueError('VXL/HVA limb mismatch: '+role+' ('+str(exc)+')') from exc
             self.parts.append((role,model,motion,surface_points(model)))
         self.palette=palette or self.parts[0][1].palette
         self.vpl=vpl
@@ -189,7 +191,7 @@ class VoxelSprite:
                     if rgb is None:
                         normal=transformed_normal(nm,n,(hull if role=='body' else turret)*pi/16,pitch)
                         if self.vpl is not None:
-                            section=self.lighting.section(normal,len(self.vpl.sections))
+                            section=min(16,len(self.vpl.sections)-1) if n==(0.,0.,0.) else self.lighting.section(normal,len(self.vpl.sections))
                             rgb=palette[self.vpl.index(color,section)]
                         else:
                             rgb=lit_rgb(palette[color],self.lighting.diffuse(normal))

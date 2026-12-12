@@ -325,13 +325,13 @@ class IsometricMap:
         self._visible_cache_key=key
         return self._visible_cache
 
-    def light_factors(self,x,y,height=None):
+    def light_factors(self,x,y,height=None,category=None):
         if self.environment is None: return (256,256,256)
         x,y=round(x),round(y)
-        return self.environment.sample(x,y,self.height_at(x,y) if height is None else round(height))
+        return self.environment.sample(x,y,self.height_at(x,y) if height is None else round(height),category)
 
-    def tint_art(self,image,x,y):
-        return self.environment_cache.tint(image,self.light_factors(x,y))
+    def tint_art(self,image,x,y,category=None):
+        return self.environment_cache.tint(image,self.light_factors(x,y,category=category))
 
     def draw_terrain(self, surface, visibility=None):
         if self.tiles is None:

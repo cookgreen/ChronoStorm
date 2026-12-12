@@ -92,6 +92,26 @@ class Hva:
         self.frames=frames
         self.data=data
         self._indices={n:i for i,n in enumerate(self.names)}
+    def bind_limbs(self, names):
+        """Resolve exact names or the observed stock mdummy/dummy alias, bijectively."""
+        names=tuple(n.casefold() for n in names)
+        if len(names)!=len(self.names) or len(set(names))!=len(names):
+            raise ValueError('VXL/HVA limb count mismatch')
+        def canonical(n):
+            return n[1:] if n.startswith('mdummy') and n[6:].isdigit() else n
+        resolved={}
+        used=set()
+        for n in names:
+            if n in self.names:
+                resolved[n]=self.names.index(n);used.add(resolved[n])
+        for n in names:
+            if n in resolved: continue
+            matches=[i for i,k in enumerate(self.names) if i not in used and canonical(k)==canonical(n)]
+            if len(matches)!=1: raise ValueError('VXL/HVA limb mismatch: '+n)
+            resolved[n]=matches[0];used.add(matches[0])
+        self._indices={**{n:i for i,n in enumerate(self.names)},**resolved}
+        return resolved
+
     def matrix(self,frame,limb):
         try: i=self._indices[limb.casefold()]
         except KeyError: raise ValueError("Missing HVA limb: "+limb) from None

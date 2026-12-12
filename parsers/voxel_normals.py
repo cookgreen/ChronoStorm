@@ -293,6 +293,11 @@ NORMALS = {
 }
 
 
+# Executed YR lighting oracle covers RA2 indices 0..244.
+# The final entry repeats normal 240 (VERA20K voxel_oracle/lighting).
+NORMALS[4]=NORMALS[4]+(NORMALS[4][-1],)
+
+
 def indexed_normal(kind,index):
     table=NORMALS.get(kind,())
     return table[index] if 0<=index<len(table) else None
