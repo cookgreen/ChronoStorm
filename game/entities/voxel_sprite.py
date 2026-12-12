@@ -11,6 +11,7 @@ from itertools import product
 from parsers.voxel_pose import (MODEL_PIXELS, steps, limb_matrix, transform, normal_transform,
     direction, rotation, rotate2, attachment_offset, LEPTON_TO_MODEL)
 import pygame
+from engine.rendering.voxel_raster import project_solid, SolidCell, GroundShadow, shadow_columns
 from parsers.voxel import Vxl,Hva
 from parsers.voxel_normals import indexed_normal
 from engine.rendering.voxel_lighting import VoxelLighting, transformed_normal
@@ -137,12 +138,14 @@ class VoxelSprite:
         return image.get_rect(topleft=(round(position[0]-self.ground_anchor[0]),
                                        round(position[1]-self.ground_anchor[1])))
 
-    def image(self, frame, hull, turret, elevation=0, *, factors=(256,256,256), shadow_enabled=True):
+    def image(self, frame, hull, turret, elevation=0, *, factors=(256,256,256), shadow_enabled=True, raster=None):
+        raster=raster if raster is not None else getattr(self.lighting,'raster','splat')
+        if raster not in ('splat','solid'): raise ValueError('Unknown voxel raster')
         frame=int(frame)
         hull=int(hull)%32;turret=int(turret)%32
         elevation=max(-2,min(2,int(elevation)))
         frame_key=tuple(frame%m.frames if m else 0 for _,_,m,_ in self.parts)
-        key=(frame_key,hull,turret,elevation,self.lighting,factors,shadow_enabled)
+        key=(frame_key,hull,turret,elevation,self.lighting,factors,shadow_enabled,raster)
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
@@ -167,13 +170,17 @@ class VoxelSprite:
                 # An orthographic splat is approximate; use the projected cell
                 # extent to avoid gaps for rotated or non-unit-sized voxels.
                 ext=[0.,0.]
+                axes=[]
                 for j,step in enumerate(steps(limb)):
                     x,y,z=(m[j]*step,m[4+j]*step,m[8+j]*step)
                     if pitch: x,z=rotate2(x,z,cp,sp)
                     x,y=rotate2(x,y,ca,sa)
+                    axes.append((x*self.scale,y*self.scale,z*self.scale))
                     ext[0]+=abs(x)*self.scale
                     ext[1]+=abs(y*.5-z)*self.scale
                 sw,sh=(max(1,min(8,ceil(v))) for v in ext)
+                solid=SolidCell(tuple(project_solid(*v) for v in axes)) if raster=='solid' else None
+                ground=GroundShadow(shadow_columns(axes)) if solid and shadow_enabled else None
                 shades={}
                 normals={}
                 for x,y,z,color,n in points:
@@ -187,7 +194,10 @@ class VoxelSprite:
                     px=round(ox+X*self.scale);py=round(oy+(Y*.5-Z)*self.scale)
                     sx=round(ox+(X+max(0,Z)*.65)*self.scale)
                     sy=round(oy+(Y+max(0,Z)*.35)*.5*self.scale)
-                    if shadow_enabled: pygame.draw.rect(shadow,(0,0,0,100),(sx-sw//2,sy-sh//2,sw,sh))
+                    if ground:
+                        for xx,yy in ground.samples(ox+(X+Z*.65)*self.scale,oy+(Y+Z*.35)*.5*self.scale,width,height):
+                            shadow.set_at((xx,yy),(0,0,0,100))
+                    elif shadow_enabled: pygame.draw.rect(shadow,(0,0,0,100),(sx-sw//2,sy-sh//2,sw,sh))
                     shade_key=(color,n)
                     rgb=shades.get(shade_key)
                     if rgb is None:
@@ -202,6 +212,14 @@ class VoxelSprite:
                         else:
                             rgb=lit_rgb(palette[color],normals[n])
                         shades[shade_key]=rgb
+                    if solid:
+                        px0,py0,d0=project_solid(X,Y,Z)
+                        for xx,yy,front in solid.samples(ox+px0*self.scale,oy+py0*self.scale,d0*self.scale,width,height):
+                            i=yy*width+xx
+                            if front>depth[i]:
+                                depth[i]=front
+                                out.set_at((xx,yy),rgb)
+                        continue
                     for yy in range(max(0,py-sh//2),min(height,py-sh//2+sh)):
                         for xx in range(max(0,px-sw//2),min(width,px-sw//2+sw)):
                             i=yy*width+xx
