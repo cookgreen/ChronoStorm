@@ -1,6 +1,7 @@
 """Standalone Pygame skirmish using original geometric placeholder art."""
 from types import SimpleNamespace
 import pygame
+from engine.font_manager import get_font
 from game.world.world import World
 from game.world.base_controller import BaseController
 from game.world.skirmish import scenario_specs, match_result, SkirmishAI
@@ -93,8 +94,8 @@ def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
     screen = pygame.display.set_mode((1280,800))
     pygame.display.set_caption('ChronoStorm - Stage 08 Skirmish')
     clock = pygame.time.Clock()
-    font = pygame.font.SysFont('arial',18)
-    large = pygame.font.SysFont('arial',48,bold=True)
+    font = get_font('arial',18)
+    large = get_font('arial',48,bold=True)
     world,economy = create_match(settings)
     ai = SkirmishAI(economy,'Computer',settings.attack_size)
     result = 'playing'

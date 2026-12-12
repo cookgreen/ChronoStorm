@@ -1,4 +1,5 @@
 import pygame
+from engine.font_manager import get_font
 import os
 import sys
 from time import perf_counter
@@ -64,7 +65,7 @@ class EngineCore:
         self.right_dragging=False
         self.camera=CameraController()
         self.radar_renderer=RadarRenderer()
-        self.font=pygame.font.SysFont("arial",18)
+        self.font=get_font("arial",18)
         self.assets=AssetManager()
         self.edition=edition
         self.asset_dir=asset_dir
