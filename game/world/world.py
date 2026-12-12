@@ -423,6 +423,7 @@ class World:
             if kind == 'static':
                 cell, frame = payload
                 sx, sy = self.map.grid_to_screen(*cell)
+                if hasattr(self.map,'tint_art'): frame=self.map.tint_art(frame,*cell)
                 surface.blit(frame, frame.get_rect(midbottom=(sx, sy+15)))
             elif kind == 'building':
                 building = payload

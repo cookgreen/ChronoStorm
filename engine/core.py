@@ -128,6 +128,14 @@ class EngineCore:
         data=self.map_data or flat_terrain(atlas)
         world=World(data.rows,data.cols,None)
         world.map.attach_terrain(data,atlas)
+        from engine.rendering.map_lighting import MapLighting
+        world.map.environment=MapLighting.from_map(self.map_data,self.type_registry.rules)
+        if self.map_data is not None:
+            from engine.rendering.palette_remap import hsv_color
+            for placement in self.map_data.placements:
+                name=self.map_data.ini.get_string(placement.owner,'Color')
+                raw_color=self.type_registry.rules.get_string('Colors',name,'') if name else ''
+                if raw_color: self.unit_factory.house_colors[placement.owner.casefold()]=hsv_color(raw_color)
         world.map.soft_shroud=True
         world.debug_markers=False
         self.game_world=world

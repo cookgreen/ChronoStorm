@@ -7,13 +7,16 @@ from parsers.voxel import Vxl
 
 
 class UnitFactory:
-    def __init__(self, registry, assets, palette):
+    def __init__(self, registry, assets, palette, lighting=None):
         self.registry = registry
         self.assets = assets
         self.palette = palette
         self.sprites = {}
         self.vpl = None
         self._vpl_checked = False
+        self.house_colors={}
+        from engine.rendering.voxel_lighting import VoxelLighting
+        self.lighting=lighting or (VoxelLighting.from_rules(registry.rules) if hasattr(registry,'rules') else VoxelLighting())
 
     @staticmethod
     def _voxel_palette(data, owner=None, theater_palette=None):
@@ -53,10 +56,17 @@ class UnitFactory:
                     if raw: self.vpl=Vpl(raw)
                     else: print('VPL absent: using provisional geometric RGB shading')
                     self._vpl_checked=True
-                voxel_palette = self._voxel_palette(vxl, owner, self.palette)
+                from engine.rendering.palette_remap import remap_palette,house_rgb
+                from game.world.stock_setup import owner_color
+                voxel_palette = self._voxel_palette(vxl, None, self.palette)
+                if owner:
+                    base=self.house_colors.get(owner.casefold(),owner_color(owner))
+                    if hasattr(self.registry,'rules'): base=house_rgb(self.registry.rules,owner,base)
+                    first,last=(self.vpl.first_remap,self.vpl.last_remap) if self.vpl else (16,31)
+                    voxel_palette=remap_palette(voxel_palette,base,first,last)
                 self.sprites[key+'.vxl'+suffix] = sprite_from_voxel(vxl,hva,voxel_palette,
                     turret=part('tur') if layered else None,
-                    barrel=part('barl') if layered else None,turret_offset=spec.turret_offset,vpl=self.vpl)
+                    barrel=part('barl') if layered else None,turret_offset=spec.turret_offset,vpl=self.vpl,lighting=self.lighting)
             u=Unit(self.sprites[key+'.vxl'+suffix],x,y,speed=max(.1,spec.speed/2),unit_type=spec)
             u.owner_art=lambda name:self.create(identifier,x,y,name).shp
             return u

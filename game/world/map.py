@@ -31,6 +31,9 @@ class IsometricMap:
         self._static_regions = {}
         self._art_bounds = (-30,-15,30,15)
         self.soft_shroud = False
+        self.environment=None
+        from engine.rendering.lighting_cache import LightingCache
+        self.environment_cache=LightingCache()
         self.bridges = BridgeDecks()
         self._bridge_ground_blocked = None
         self._base_terrain_blocked = None
@@ -322,6 +325,14 @@ class IsometricMap:
         self._visible_cache_key=key
         return self._visible_cache
 
+    def light_factors(self,x,y,height=None):
+        if self.environment is None: return (256,256,256)
+        x,y=round(x),round(y)
+        return self.environment.sample(x,y,self.height_at(x,y) if height is None else round(height))
+
+    def tint_art(self,image,x,y):
+        return self.environment_cache.tint(image,self.light_factors(x,y))
+
     def draw_terrain(self, surface, visibility=None):
         if self.tiles is None:
             return self._draw_terrain(surface,visibility)
@@ -338,7 +349,7 @@ class IsometricMap:
                      frozenset(cells.intersection(visibility.explored)))
         # Use the exact projection offsets: rounding a cache key while drawing with
         # fractional coordinates can shift sprites relative to the cached terrain.
-        key=(surface.get_size(),self.offset_x,self.offset_y,fog_key,self.soft_shroud)
+        key=(surface.get_size(),self.offset_x,self.offset_y,fog_key,self.soft_shroud,self.environment)
         if key!=self._terrain_cache_key:
             layer=pygame.Surface(surface.get_size(),pygame.SRCALPHA)
             lighting=None
@@ -375,6 +386,9 @@ class IsometricMap:
                 images = self.atlas.images(tile.index,tile.subtile)
                 if images:
                     base,extra,offset = images
+                    factors=self.light_factors(x,y)
+                    base=self.environment_cache.tint(base,factors)
+                    extra=self.environment_cache.tint(extra,factors)
                     if lighting is not None:
                         light_key=(tile.index,tile.subtile,dim)
                         if light_key not in self._light_tiles:
@@ -383,7 +397,7 @@ class IsometricMap:
                             self._light_tiles[light_key]=(light_sprite(base,value),light_sprite(extra,value))
                         light_base,light_extra=self._light_tiles[light_key]
                     if dim and lighting is None:
-                        key=(tile.index,tile.subtile)
+                        key=(tile.index,tile.subtile,factors)
                         if key not in self._dim_tiles:
                             def shade(image):
                                 if image is None: return None

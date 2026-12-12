@@ -111,12 +111,13 @@ class Building:
         # shadow-only pixels outside that footprint.
         return body_pixel_at(image, rect, pos)
 
-    def _draw_layer(self, surface, track, anchor, elapsed):
+    def _draw_layer(self, surface, track, anchor, elapsed, map_system=None):
         if track.powered_light and not self.house_powered:
             return
         image = track.image_at(elapsed)
         if image is None:
             return
+        if hasattr(map_system,'tint_art'): image=map_system.tint_art(image,self.grid_x,self.grid_y)
         x = anchor[0] + track.offset_x
         y = anchor[1] + track.offset_y
         surface.blit(image, image.get_rect(midbottom=(x, y)))
@@ -126,8 +127,9 @@ class Building:
             return
         anchor = self.anchor_screen(map_system)
         dx, dy = self.bib_offset
-        surface.blit(self.bib_image,
-                     self.bib_image.get_rect(midbottom=(anchor[0]+dx, anchor[1]+dy)))
+        image=map_system.tint_art(self.bib_image,self.grid_x,self.grid_y) if hasattr(map_system,'tint_art') else self.bib_image
+        surface.blit(image,
+                     image.get_rect(midbottom=(anchor[0]+dx, anchor[1]+dy)))
 
     def draw_body(self, surface, map_system):
         """Draw the main structure only; active animations are world-sorted."""
@@ -140,6 +142,7 @@ class Building:
                     pygame.draw.polygon(surface, (95, 95, 105), points)
                     pygame.draw.polygon(surface, (180, 180, 195), points, 1)
             return
+        if hasattr(map_system,'tint_art'): image=map_system.tint_art(image,self.grid_x,self.grid_y)
         surface.blit(image, image.get_rect(midbottom=self.anchor_screen(map_system)))
 
     def draw_animation(self, surface, map_system, index):
@@ -148,7 +151,7 @@ class Building:
         track = self.animation_track(index)
         if track is None: return
         self._draw_layer(surface, track, self.anchor_screen(map_system),
-                         self.animation_times[index])
+                         self.animation_times[index],map_system)
 
     def draw(self, surface, map_system):
         """Standalone fallback; World.draw interleaves tracks with all map objects."""

@@ -243,6 +243,13 @@ class Unit:
         if not surface.get_rect().colliderect(bounds.inflate(48,32)):
             return
         image=self.sprite_image()
+        if hasattr(map_system,'tint_art'):
+            from game.entities.voxel_sprite import VoxelSprite
+            if isinstance(self.shp,VoxelSprite):
+                factors=map_system.light_factors(self.grid_x,self.grid_y,map_system.unit_height(self))
+                if factors!=(256,256,256):
+                    image=self.shp.image(int(self.voxel_time*15),round(self.hull_heading),round(self.turret_heading),self.barrel_elevation,factors=factors)
+            else: image=map_system.tint_art(image,self.grid_x,self.grid_y)
         rect=self._art_rect(image,map_system,(x,y))
         if self.selected:
             x, y = self.screen_position(map_system)
