@@ -40,7 +40,7 @@ def surface_points(model):
             n=tuple(sum(v[i] for v in exposed) for i in range(3))
             length=sqrt(sum(v*v for v in n))
             n=tuple(v/length for v in n) if length else exposed[0]
-            n=indexed_normal(limb.normal_type,normal_index) or n
+            n=indexed_normal(getattr(limb,'normal_type',0),normal_index) or n
             coords=tuple(a+(p+.5)*step for a,p,step in zip(limb.minimum,(x,y,z),stride))
             points.append((*coords,color,n))
         result.append((limb,points))
