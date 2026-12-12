@@ -15,6 +15,7 @@ Use exact native 1:1 scale. Capture unselected unit over flat terrain, record ed
 Probe maps all inputs of level i to index 64+i. Only use inside a separate test MOD with distinguishable known palette colors, never overwrite original assets. Record observed levels and transformed normals in JSON list, e.g. [{"normal":[0,0,1],"section":17}] (illustrative only).
 `python -m tools.voxel_calibration fit --samples samples.json --output fit.json`
 Ranks discrete axis/sign permutations and quantization parameters. Does not claim native fit without observed samples. No original game resources included.
+For screenshot-driven ranking, render candidate atlas folders with different --light/--mode/--specular parameters. Use `python -m tools.voxel_calibration fit-images --cases reference-cases.json --candidates legacy retail custom --output image-fit.json`. Case entries contain body_file, reference, optional crop, mask and align; paths are relative to the case manifest. Ranking penalizes both color error and outline disagreement. A reference and its mask must come from the same pose at native resolution.
 ## V.8
 Voxel surface cache keys include profile, illumination bins, pose and shadow; map tint cache bounded by byte budget, no source surface mutation. New regression tests and frozen CLI help smoke checks. No FPS claim without retail assets and benchmark.
 Windows EXE: --voxel-lab, --voxel-compare, --voxel-calibrate accept same parameters. Original PNG logo unchanged.

@@ -53,6 +53,20 @@ class VoxelLightingTests(unittest.TestCase):
         self.assertEqual(compare_pixels(a,b)['iou'],0)
         r=aligned(a,b,1);self.assertEqual(r['iou'],1);self.assertEqual(r['mae_rgb'],0)
         self.assertEqual(r['offset'],[1,0])
+    def test_image_fit_ranks_matching_candidate_first(self):
+        import json
+        from tools.voxel_calibration import rank_images
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); name='tank_body.png'
+            for folder,color in (('good',(100,100,100)),('bad',(210,210,210))):
+                path=root/folder;path.mkdir()
+                im=pygame.Surface((4,4),pygame.SRCALPHA)
+                im.set_at((1,1),(*color,255))
+                pygame.image.save(im,str(path/name))
+                (path/'manifest.json').write_text(json.dumps(dict(poses=[dict(body_file=name)],lighting={})),encoding='utf8')
+            rows=rank_images([dict(body_file=name,reference='good/'+name)],['bad','good'],root)
+            self.assertEqual(rows[0]['folder'],'good')
+            self.assertEqual(rows[0]['union_mae'],0)
     def test_probe_fit(self):
         light=VoxelLighting('retail',(.201,-.907,.362))
         normals=[(1,0,0),(0,1,0),(0,0,1),(-1,0,0),(0,-1,0),(0,0,-1)]

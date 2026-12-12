@@ -253,6 +253,8 @@ class EngineCore:
             elif p.kind in ('Infantry','Units'):
                 u=self.create_produced_unit(p.identifier,x,y)
                 u.owner=p.owner
+                if hasattr(u,'owner_art') and p.owner.casefold() in self.unit_factory.house_colors:
+                    u.shp=u.owner_art(p.owner)
                 u.retain_map_orientation(*placement_orientation(p.kind,p.fields))
                 u.health=max(0,min(u.max_health,u.max_health*p.health//256))
                 if u.health: world.add_unit(u)

@@ -22,8 +22,8 @@ def remap_palette(palette,base,first=16,last=31):
     peak=max(1,max(max(palette[i][:3]) for i in range(first,last+1)))
     for i in range(first,last+1):
         shade=max(palette[i][:3])/peak
-        # Preserve source ramp ordering; saturation varies gently at highlights.
-        rgb=hsv_to_rgb(h,s*(.82+.18*(1-shade)),min(1.,v*shade))
+        # Preserve source ramp ordering and the specified house color at its peak.
+        rgb=hsv_to_rgb(h,min(1.,s*(1.+.18*(1-shade))),min(1.,v*shade))
         result[i]=tuple(round(x*255) for x in rgb)
     return result
 
