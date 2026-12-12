@@ -1,0 +1,55 @@
+name: ChronoStorm Windows Player Build
+on:
+  workflow_dispatch:
+  push:
+    branches: ['main']
+    paths:
+      - 'crs-logo.webp'
+      - 'data/**'
+      - 'config/**'
+      - 'parsers/**'
+      - 'main.py'
+      - 'engine/**'
+      - 'game/**'
+      - 'tests/test_font_manager.py'
+      - 'requirements.txt'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Legacy build branch dispatches also use the authoritative main sources.
+          ref: ${{ github.ref_name == 'build/windows-player' && 'main' || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: 'x64'
+      - name: Run font regression tests on Windows
+        shell: pwsh
+        run: |
+          $env:SDL_VIDEODRIVER = 'dummy'
+          $env:SDL_AUDIODRIVER = 'dummy'
+          python -m pip install -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
+          python -m unittest discover -s tests -p test_font_manager.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Font regression tests failed' }
+      - name: Build portable player
+        shell: pwsh
+        run: ./build_windows.ps1
+      - name: Smoke test frozen application
+        shell: pwsh
+        run: |
+          $env:SDL_VIDEODRIVER = 'dummy'
+          $env:SDL_AUDIODRIVER = 'dummy'
+          & ./dist/ChronoStorm/ChronoStorm.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw "Frozen smoke test failed: $LASTEXITCODE" }
+      - name: Upload Windows player
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChronoStorm-Windows-x64-${{ github.run_number }}
+          path: dist/ChronoStorm/
+          if-no-files-found: error
