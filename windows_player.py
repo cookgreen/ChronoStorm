@@ -46,7 +46,7 @@ def self_test():
     from tkinter import Tk
     import xml.etree.ElementTree as ET
     from hashlib import sha256
-    assert sha256((ROOT / "crs-logo.webp").read_bytes()).hexdigest() == "f3aaed1afdb31333fd70e0d114763d26275976e4847ea397b89fdd605ff3dfc1"
+    assert sha256((ROOT / "crs-logo.png").read_bytes()).hexdigest() == "c2e5d734a206870e78f1a389bb595ff39e02c1b668c807eae9356639620fb982"
     assert (ROOT / "ChronoStorm.ico").is_file()
     assert (ROOT / "data" / "sidebar_sov.py").is_file()
     ET.parse(ROOT / "data" / "sidebar_sov.xml")
@@ -75,6 +75,9 @@ def run():
     if sys.argv[1:] == ["--self-test"]:
         self_test()
         return
+    if sys.argv[1:2] == ['--audit-maps']:
+        from tools.map_compatibility_audit import main as audit_maps
+        raise SystemExit(audit_maps(sys.argv[2:]))
     if not sys.argv[1:]:
         args = choose_args()
         if args is None:

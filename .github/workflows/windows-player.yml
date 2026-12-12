@@ -4,14 +4,18 @@ on:
   push:
     branches: ['main']
     paths:
-      - 'crs-logo.webp'
+      - 'crs-logo.png'
       - 'data/**'
       - 'config/**'
       - 'parsers/**'
       - 'main.py'
       - 'engine/**'
       - 'game/**'
-      - 'tests/test_font_manager.py'
+      - 'tests/**'
+      - 'tools/map_compatibility_audit.py'
+      - 'build_windows.ps1'
+      - 'windows_player.py'
+      - '.github/workflows/windows-player.yml'
       - 'requirements.txt'
 permissions:
   contents: read
@@ -28,7 +32,7 @@ jobs:
         with:
           python-version: '3.12'
           architecture: 'x64'
-      - name: Run font regression tests on Windows
+      - name: Run compatibility regression tests on Windows
         shell: pwsh
         run: |
           $env:SDL_VIDEODRIVER = 'dummy'
@@ -37,6 +41,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
           python -m unittest discover -s tests -p test_font_manager.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Font regression tests failed' }
+          python -m unittest discover -s tests -p test_rb14_compatibility.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'RB14 regression tests failed' }
+          python -m unittest discover -s tests -p test_rb14_gameplay.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'RB14 gameplay regression tests failed' }
       - name: Build portable player
         shell: pwsh
         run: ./build_windows.ps1
@@ -47,9 +55,11 @@ jobs:
           $env:SDL_AUDIODRIVER = 'dummy'
           & ./dist/ChronoStorm/ChronoStorm.exe --self-test
           if ($LASTEXITCODE -ne 0) { throw "Frozen smoke test failed: $LASTEXITCODE" }
+          & ./dist/ChronoStorm/ChronoStorm.exe --audit-maps --help
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen audit CLI failed' }
       - name: Upload Windows player
         uses: actions/upload-artifact@v4
         with:
-          name: ChronoStorm-Windows-x64-${{ github.run_number }}
+          name: ChronoStorm-RB14-Windows-x64-${{ github.run_number }}
           path: dist/ChronoStorm/
           if-no-files-found: error
