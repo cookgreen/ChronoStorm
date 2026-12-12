@@ -15,9 +15,9 @@ def line_cells(a,b):
         if (x,y)!=(tx,ty): yield x,y
 
 
-def line_visible(map_system,a,b):
+def line_visible(map_system,a,b,source_height=None):
     height=getattr(map_system,'height_at',lambda x,y:0)
-    start,end=height(*a)+1,height(*b)+.5
+    start,end=(height(*a) if source_height is None else source_height)+1,height(*b)+.5
     distance=max(abs(b[0]-a[0]),abs(b[1]-a[1]))
     for c in line_cells(a,b):
         fraction=max(abs(c[0]-a[0]),abs(c[1]-a[1]))/distance
@@ -38,11 +38,17 @@ class Visibility:
         self.version=0
 
     def update(self,world,owner,radius=5):
+        previous_owner=self.owner
         self.owner=owner.casefold()
-        sources=tuple(sorted((floor(e.grid_x+.5),floor(e.grid_y+.5),
-            max(1,min(20,getattr(e,'sight',radius))),bool(getattr(e,'detector',False)))
-            for e in world.units+world.buildings if e.health>0 and e.owner.casefold()==self.owner))
-        if self._map is not world.map:
+        def source(e):
+            x,y=floor(e.grid_x+.5),floor(e.grid_y+.5)
+            height=getattr(world.map,'height_at',lambda x,y:0)(x,y)
+            if hasattr(e,'movement') and hasattr(world.map,'unit_height'):
+                height=world.map.unit_height(e)
+            return (x,y,max(1,min(20,getattr(e,'sight',radius))),bool(getattr(e,'detector',False)),round(height,2))
+        sources=tuple(sorted(source(e) for e in world.units+world.buildings
+                             if e.health>0 and e.owner.casefold()==self.owner))
+        if self._map is not world.map or previous_owner!=self.owner:
             self._map=world.map
             self._source_cache.clear()
             self._signature=None
@@ -57,13 +63,13 @@ class Visibility:
         old_detected=self.detected
         old_explored_count=len(self.explored)
         cells=set();detected=set()
-        for x,y,r,detector in sources:
-            key=(x,y,r)
+        for x,y,r,detector,height in sources:
+            key=(x,y,r,height)
             if key not in self._source_cache:
                 self._source_cache[key]=frozenset(
                     (x+dx,y+dy) for dx in range(-r,r+1) for dy in range(-r,r+1)
                     if dx*dx+dy*dy<=r*r and world.map.contains((x+dx,y+dy))
-                    and line_visible(world.map,(x,y),(x+dx,y+dy)))
+                    and line_visible(world.map,(x,y),(x+dx,y+dy),height))
                 if len(self._source_cache)>256: self._source_cache.popitem(last=False)
             region=self._source_cache[key]
             self._source_cache.move_to_end(key)

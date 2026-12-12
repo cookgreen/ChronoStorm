@@ -315,5 +315,5 @@ def run_frontend(args,initial,engine_factory):
                     run_stock_session(args,setup,engine_factory,
                         lobby=(lambda a,s:choose_map(entries,a.edition,warnings,assets.read_map_reference,s,assets)) if args.stock_skirmish else (lambda *_:None))
             except (ValueError,OSError,RuntimeError,KeyError,TypeError,NotImplementedError,pygame.error) as exc:
-                notice=str(exc);args.load_stock=None;pygame.quit()
+                notice=(f'{args.map_path}: ' if getattr(args,'map_path',None) else '')+str(exc)+' | See logs/map-errors.jsonl';args.load_stock=None;pygame.quit()
     finally:assets.close();pygame.quit()

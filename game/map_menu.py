@@ -1,5 +1,5 @@
 """RA2-element skirmish front end; battle settings use the existing StockSetup."""
-from collections import OrderedDict
+from collections import OrderedDict, Counter
 from dataclasses import dataclass
 import pygame
 import re
@@ -29,15 +29,25 @@ class Lobby:
 
     def __init__(self,entries,edition,warnings=(),read_map=None,initial=None):
         self.entries=tuple(sorted(entries,key=lambda m:(bool(re.fullmatch(r'[0-9A-Fa-f]{8}',m.name)),m.name.casefold(),m.reference)));self.edition=edition;self.warnings=warnings
+        self.name_counts=Counter(m.name.casefold() for m in self.entries)
         self.read_map=read_map;self.initial=initial or StockSetup()
+        self.launch_error=''
         s=self.initial;self.values=[s.faction,s.spawn,s.opponents,s.credits,s.difficulty]
-        self.query='';self.index=0;self.offset=0;self.cache=OrderedDict();self.search_active=True
+        self.query='';self.index=0;self.offset=0;self.cache=OrderedDict();self.map_caps={};self.search_active=True
         self.pressed=None
         self.refresh()
 
+    def display_name(self, entry):
+        if self.name_counts[entry.name.casefold()] > 1:
+            mode='/'.join(entry.modes) or entry.theater
+            return f'{entry.name} [{mode} / {entry.reference.rsplit(":",1)[-1]}]'
+        if re.fullmatch(r'[0-9A-Fa-f]{8}', entry.name):
+            return 'Unnamed map '+entry.name
+        return entry.name
+
     def filtered(self):
         words=self.query.casefold().split()
-        return [m for m in self.entries if all(w in (m.name+' '+m.filename+' '+m.theater+' '+m.archive+' '+','.join(m.modes)).casefold() for w in words)]
+        return [m for m in self.entries if all(w in (self.display_name(m)+' '+m.filename+' '+m.theater+' '+m.archive+' '+m.reference+' '+','.join(m.modes)).casefold() for w in words)]
 
     def details(self,entry):
         if entry.reference in self.cache:
@@ -46,6 +56,11 @@ class Lobby:
         try:
             if self.read_map is None:raise ValueError('Map resource reader unavailable')
             raw=self.read_map(entry.reference);data=MapData(raw);starts=valid_starts(data)
+            from game.world.terrain import THEATERS
+            if data.theater not in THEATERS: raise ValueError('Unsupported theater: '+data.theater)
+            if len(starts)<2: raise ValueError('Fewer than two valid starting waypoints')
+            self.map_caps[entry.reference]=data.ini.get_int('Basic','MaxPlayer',8)
+            if self.map_caps[entry.reference]<2: raise ValueError('Map permits fewer than two players')
         except (ValueError,OSError,RuntimeError,KeyError) as exc:error='Map data: '+str(exc)
         else:
             try:
@@ -65,7 +80,8 @@ class Lobby:
         if self.index>=self.offset+self.PAGE:self.offset=self.index-self.PAGE+1
         self.current=self.rows[self.index] if self.rows else None
         self.image,self.starts,self.notice,self.error=self.details(self.current) if self.current else (None,{},'','')
-        max_opponents=min(self.current.max_players,len(self.starts))-1 if self.current else 0
+        self.max_players=min(self.current.max_players,self.map_caps.get(self.current.reference,8),len(self.starts)) if self.current else 0
+        max_opponents=self.max_players-1
         self.options=[list(FACTIONS),[None]+sorted(self.starts),
             list(range(1,max_opponents+1)),sorted(set(range(500,20001,500))|{self.initial.credits}),['easy','normal','hard']]
         for i,choices in enumerate(self.options):
@@ -75,7 +91,7 @@ class Lobby:
         if not self.current or self.error or not self.options[2] or self.values[2] not in self.options[2]:return None
         try:
             setup=StockSetup(*self.values)
-            assign_starts(self.starts,setup,self.current.max_players)
+            assign_starts(self.starts,setup,self.max_players)
         except ValueError:return None
         return Selection(self.current.reference,setup)
 
@@ -134,13 +150,13 @@ class Lobby:
             r=pygame.Rect(27,self.LIST.y+3+i*self.ROW,490,self.ROW-3)
             if self.offset+i==self.index:skin.texture(screen,'button',r,True)
             elif i%2==0:pygame.draw.rect(screen,(28,30,24),r)
-            skin.text(screen,m.name,(r.x+8,r.y+8),16,TEXT,320)
+            skin.text(screen,self.display_name(m),(r.x+8,r.y+8),16,TEXT,320)
             skin.text(screen,f'{m.max_players}P  {m.width}x{m.height}',(r.right-142,r.y+9),14,GOLD,136)
         skin.text(screen,f'{len(self.rows)} map records  |  {self.offset+1 if self.rows else 0}-{min(self.offset+self.PAGE,len(self.rows))}',(26,505),14,MUTED)
         skin.image(screen,'up',self.PREV);skin.image(screen,'down',self.NEXT)
         skin.text(screen,'PLAYER SLOTS',(26,528),18,GOLD)
         selection=self.launch()
-        roster=assign_starts(self.starts,selection.setup,self.current.max_players) if selection else []
+        roster=assign_starts(self.starts,selection.setup,self.max_players) if selection else []
         inverse={c:k for k,c in self.starts.items()}
         for i in range(8):
             r=pygame.Rect(24+(i%2)*252,553+(i//2)*31,244,28)
@@ -151,7 +167,7 @@ class Lobby:
                 pygame.draw.rect(screen,color,(r.x+54,r.y+7,12,12))
                 skin.text(screen,('YOU' if i==0 else f'CPU {i}')+f'  /  WP {inverse[cell]}',(r.x+73,r.y+5),14,TEXT,165)
             else:skin.text(screen,'CLOSED',(r.x+10,r.y+5),14,MUTED)
-        skin.text(screen,self.current.name if self.current else 'NO MATCHING MAPS',(540,109),20,GOLD,552)
+        skin.text(screen,self.display_name(self.current) if self.current else 'NO MATCHING MAPS',(540,109),20,GOLD,552)
         skin.well(screen,self.PREVIEW)
         if self.image:screen.blit(self.image,self.image.get_rect(center=self.PREVIEW.center))
         else:skin.text(screen,self.error or self.notice or 'No map selected',self.PREVIEW.center,16,MUTED,self.PREVIEW.w-16,True)
@@ -168,7 +184,9 @@ class Lobby:
             if i==4:value=str(value).title()
             skin.text(screen,value,(r.x+409,r.centery),18,TEXT,206,True)
         skin.text(screen,'Free-for-all  /  automatic colors and enemy factions',(540,643),14,MUTED,550)
-        if self.warnings:skin.text(screen,str(self.warnings[0]),(540,663),14,RED,550)
+        if not selection and self.current:
+            skin.text(screen,self.error or 'Not enough valid player slots',(540,663),14,RED,550)
+        elif self.warnings:skin.text(screen,str(self.warnings[0]),(540,663),14,RED,550)
         skin.button(screen,self.BACK,'BACK',self.BACK.collidepoint(mouse),icon='back')
         skin.button(screen,self.RANDOM,'RANDOM MAP',self.RANDOM.collidepoint(mouse),bool(self.rows),icon='random')
         skin.button(screen,self.START,'START BATTLE',self.START.collidepoint(mouse),bool(selection),accept=True)

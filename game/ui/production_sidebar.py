@@ -16,7 +16,6 @@ def category(spec,registry):
 def entries(state,tab):
     h=state.player
     specs=state.specs.values() if state.stock_options else (s for s in state.options() if s)
-    country=(h.country or h.name).casefold()
     queued={j.spec.id.casefold() for q in h.queues.values() for j in q}
     queue_category=QUEUE[tab]
     has_factory=not state.stock_options or h.has_factory(queue_category)
@@ -26,7 +25,7 @@ def entries(state,tab):
         # Keep paid/queued jobs visible even if their prerequisites were lost.
         if s.id.casefold() not in queued:
             if not (has_factory and 0<=s.tech_level<=h.tech_level and
-                    (not s.owners or country in {o.casefold() for o in s.owners})):
+                    h.country_allows(s)):
                 return False
             # Do not inspect Art/Rules for locked or foreign entries.
             if state.stock_options and not h.meets(s):

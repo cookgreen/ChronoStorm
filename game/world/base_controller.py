@@ -209,10 +209,9 @@ class BaseController:
             profile=PROFILES.get(self.player.name)
             if profile:
                 return [self.specs.get(profile[k].casefold()) for k in ('power','barracks','refinery','infantry','factory','tank','harvester','radar')]
-        country = (self.player.country or self.player.name).casefold()
         available = [s for s in self.specs.values()
                      if s.tech_level >= 0 and s.tech_level <= self.player.tech_level
-                     and (not s.owners or country in {o.casefold() for o in s.owners})]
+                     and self.player.country_allows(s)]
         groups = [
             [s for s in available if s.category == 'building' and s.power > 0],
             [s for s in available if s.category == 'building' and s.factory.casefold() == 'infantrytype'],

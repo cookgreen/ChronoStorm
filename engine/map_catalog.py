@@ -1,6 +1,7 @@
 """Discover real multiplayer map entries by archive ID, PKT and CSF metadata."""
 from dataclasses import dataclass, asdict
 from pathlib import Path
+from hashlib import sha256
 import re
 from parsers.ini_parser import IniParser
 from parsers.mix_parser import ra2_crc
@@ -22,6 +23,7 @@ class MapEntry:
     max_players: int
     waypoints: int
     modes: tuple
+    content_sha256: str = ''
 
     def as_dict(self): return asdict(self)
 
@@ -98,6 +100,7 @@ def discover_maps(assets,root,edition='ra2'):
                 # Most entries are maps. Only accept actual INI map metadata,
                 # not every ID listed by a PKT or an arbitrary binary file.
                 raw=mix.read_id(file_id)
+                if not raw: continue
                 if b'[' not in raw[:8192] and not raw.startswith((b'\xff\xfe',b'\xfe\xff')): continue
                 parsed=metadata(raw)
                 if parsed is None: continue
@@ -114,7 +117,7 @@ def discover_maps(assets,root,edition='ra2'):
                 ref=f'mix:{name}:{file_id&0xffffffff:08X}'
                 entries[ref]=MapEntry(ref,name,filename,title,rect[2],rect[3],
                     ini.get_string('Map','Theater','TEMPERATE').upper(),
-                    minimum,maximum,count,tuple(s.strip() for s in modes.split(',') if s.strip()))
+                    minimum,maximum,count,tuple(s.strip() for s in modes.split(',') if s.strip()),sha256(raw).hexdigest())
             except (ValueError,UnicodeError,OSError) as exc:
                 warnings.append(f'{name}:{file_id&0xffffffff:08X}: {exc}')
     for name in allowed:

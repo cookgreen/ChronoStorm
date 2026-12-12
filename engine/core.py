@@ -40,6 +40,18 @@ from game.ui.match_overlay import MatchOverlay
 class EngineCore:
     def __init__(self, map_path=None, edition='ra2', asset_dir='assets/mix',
                  stock_skirmish=False, credits=10000, attack_size=5, music=None, setup=None):
+        self.load_stage='initialize'
+        try:
+            self._initialize(map_path,edition,asset_dir,stock_skirmish,credits,attack_size,music,setup)
+        except Exception as exc:
+            exc.add_note('ChronoStorm load stage: '+self.load_stage)
+            try:
+                if hasattr(self,'assets'): self.assets.close()
+            finally:
+                pygame.quit()
+            raise
+
+    def _initialize(self,map_path,edition,asset_dir,stock_skirmish,credits,attack_size,music,setup):
         if setup is None:
             setup=StockSetup(credits=credits,difficulty=next((k for k,v in DIFFICULTIES.items() if v==attack_size),'normal'))
         credits=setup.credits
@@ -69,9 +81,11 @@ class EngineCore:
         self.assets=AssetManager()
         self.edition=edition
         self.asset_dir=asset_dir
+        self.load_stage='mount archives'
         mount_install(self.assets,asset_dir,edition)
         self.audio=StockAudio(self.assets,asset_dir,edition)
         if music and not self.audio.music(music): print('Music unavailable: '+music)
+        self.load_stage='rules and art'
         self.type_registry=TypeRegistry.load(self.assets,loose_dir=asset_dir,
             rules_name='rulesmd.ini' if edition=='yr' else 'rules.ini',
             art_name='artmd.ini' if edition=='yr' else 'art.ini')
@@ -80,6 +94,7 @@ class EngineCore:
         self.build_specs=catalog(self.type_registry)
         self.is_demo=map_path is None
         self.stock_skirmish=stock_skirmish or self.is_demo
+        self.load_stage='map parse'
         self.map_data=None
         if map_path:
             source=Path(map_path)
@@ -96,6 +111,7 @@ class EngineCore:
                 self.type_registry.art.sections],ensure_ascii=False,
                 separators=(',',':')).encode('utf-8')).hexdigest())
         self.stock_save_path = 'saves/stock.json'
+        self.load_stage='terrain and palettes'
         theater=self.map_data.theater if self.map_data else 'TEMPERATE'
         ext=THEATERS[theater][1]
         def palette(name):
@@ -114,12 +130,14 @@ class EngineCore:
         world.debug_markers=False
         self.game_world=world
         terrain_pal,ore_pal=map_art_palettes(self.assets,ext,atlas.palette)
+        self.load_stage='map overlays and terrain objects'
         stock_art=StockArt(self.assets,self.type_registry,self.unit_pal,ext,terrain_palette=terrain_pal,ore_palette=ore_pal)
         ore={}
         if self.map_data:
             ore,missing=stock_art.attach(world,data)
             if missing:
                 raise ValueError('Unsupported map art (no placeholders): '+'; '.join(missing[:12]))
+        self.load_stage='starting positions and units'
         if self.stock_skirmish:
             if self.map_data:
                 starts=valid_starts(data)
@@ -151,6 +169,7 @@ class EngineCore:
                     if ally.strip(): world.allies.add((owner.casefold(),ally.strip().casefold()))
             country=data.ini.get_string(world.player_owner,'Country',world.player_owner)
             start=next((data.normalize(*c) for _,c in sorted(data.waypoints.items()) if c in data.tiles),world.map.draw_order[len(world.map.draw_order)//2])
+        self.load_stage='economy and scenario'
         self.game_state=BaseController(world,self.build_specs,self.building_factory,self.create_produced_unit,country,credits)
         self.game_state.stock_options=True
         self.game_state.registry=self.type_registry
@@ -201,10 +220,12 @@ class EngineCore:
         for b in world.buildings:
             print(f'Building {b.owner} {b.build_spec.id}: Power={b.build_spec.power}, Factory={b.build_spec.factory}')
         print(f'Power: {self.game_state.player.power_output}/{self.game_state.player.power_drain}; TMP cells: {len(world.map.tiles)}')
+        self.load_stage='interface'
         self.sidebar_ui=UIManager(self.assets,self.sidebar_pal)
         self.sidebar_ui.load_from_xml("data/sidebar_sov.xml")
         self.debug_ui=UIManager(self.assets,self.sidebar_pal)
         self.radar_rect=self.sidebar_ui.root_widgets[0].find_widget('Radar').absolute_rect if self.sidebar_ui.root_widgets else None
+        self.load_stage='ready'
 
     def load_placements(self,data,neutral_only=False):
         world=self.game_world

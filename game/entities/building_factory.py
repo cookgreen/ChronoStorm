@@ -39,7 +39,9 @@ def catalog(registry, demo=False):
             integer('power',0),r.get('factory',''),t.prerequisite,
             t.tech_level,t.owners,
             r.get('refinery','no').casefold() in ('yes','true','1')
-            or t.id.casefold() in ('garefn','narefn'),t.name)
+            or t.id.casefold() in ('garefn','narefn'),t.name,
+            tuple(v.strip() for v in r.get('requiredhouses','').split(',') if v.strip()),
+            tuple(v.strip() for v in r.get('forbiddenhouses','').split(',') if v.strip()))
     return specs
 
 

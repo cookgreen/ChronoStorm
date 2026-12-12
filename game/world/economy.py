@@ -19,6 +19,8 @@ class BuildSpec:
     owners: tuple = ()
     refinery: bool = False
     name: str = ''
+    required_houses: tuple = ()
+    forbidden_houses: tuple = ()
 
 
 @dataclass
@@ -82,6 +84,12 @@ class House:
             return False
         return True
 
+    def country_allows(self, spec):
+        country = (self.country or self.name).casefold()
+        return ((not spec.owners or country in {x.casefold() for x in spec.owners})
+                and (not spec.required_houses or country in {x.casefold() for x in spec.required_houses})
+                and country not in {x.casefold() for x in spec.forbidden_houses})
+
     def eligibility(self, spec):
         if spec.category not in self.queues:
             return 'Unsupported category'
@@ -89,7 +97,7 @@ class House:
             return 'Invalid build definition'
         if spec.tech_level < 0 or spec.tech_level > self.tech_level:
             return 'Tech level'
-        if spec.owners and (self.country or self.name).casefold() not in {x.casefold() for x in spec.owners}:
+        if not self.country_allows(spec):
             return 'Country restriction'
         if not self.has_factory(spec.category):
             return 'Missing factory'

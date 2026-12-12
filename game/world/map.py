@@ -145,6 +145,16 @@ class IsometricMap:
         return project_ground(*cell,self.bridges.height(cell,self.height_at(*cell)),
                               (self.offset_x,self.offset_y))
 
+    def deck_draw_cells(self,unit):
+        """Include the approaching deck during interpolation, not just the reserved anchor."""
+        if self.bridge_mode(unit)!='deck': return ()
+        from game.world.formation import occupied_cells
+        m=unit.movement
+        cells=set(occupied_cells(m))
+        if m.path and (m.x,m.y)!=m.cell:
+            cells.add(m.path[0])
+        return tuple(c for c in cells if self.bridges.intact(c))
+
     def unit_height(self,unit):
         """Current terrain/deck height, interpolated along the reserved edge."""
         m=unit.movement

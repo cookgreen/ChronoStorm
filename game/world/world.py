@@ -371,7 +371,8 @@ class World:
                 continue
             depth=self.draw_depth(unit)
             if hasattr(self.map,'bridges'):
-                on_span=[c for c in occupied_cells(unit.movement) if self.map.bridges.intact(c)]
+                on_span=(self.map.deck_draw_cells(unit) if self.map.bridge_mode(unit)=='deck'
+                         else [c for c in occupied_cells(unit.movement) if self.map.bridges.intact(c)])
                 if on_span:
                     if self.map.bridge_mode(unit)=='ground':
                         depth=min(depth,min(map(sum,on_span))-.01)

@@ -23,8 +23,13 @@ def stock_lobby(args, initial):
 def run_stock_session(args, setup, engine_factory, lobby=stock_lobby):
     """Rematches reuse settings; lobby choices replace map and settings."""
     while True:
-        engine = engine_factory(map_path=args.map_path,edition=args.edition,asset_dir=args.assets,
-            stock_skirmish=args.stock_skirmish,credits=setup.credits,music=args.music,setup=setup)
+        from engine.map_diagnostics import record_failure
+        try:
+            engine = engine_factory(map_path=args.map_path,edition=args.edition,asset_dir=args.assets,
+                stock_skirmish=args.stock_skirmish,credits=setup.credits,music=args.music,setup=setup)
+        except Exception as exc:
+            record_failure(args.map_path,args.edition,setup,exc,'initialize')
+            raise
         try:
             if hasattr(args,'stock_save_path'):
                 engine.stock_save_path=args.stock_save_path
@@ -33,6 +38,9 @@ def run_stock_session(args, setup, engine_factory, lobby=stock_lobby):
                 restore(engine,load(args.load_stock))
                 args.load_stock=None
             action = engine.run()
+        except Exception as exc:
+            record_failure(args.map_path,args.edition,setup,exc,'runtime')
+            raise
         finally:
             engine.close()
         if action == 'rematch':
