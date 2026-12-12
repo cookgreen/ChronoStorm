@@ -21,6 +21,7 @@ class Limb:
     minimum: tuple
     maximum: tuple
     voxels: tuple
+    normal_type: int = 0
 
 class Vxl:
     def __init__(self,data):
@@ -77,7 +78,7 @@ class Vxl:
                     for k in range(n):
                         voxels.append((j%w,j//w,z+k,body[p+2*k],body[p+2*k+1]))
                     p+=2*n+1;z+=n
-            self.limbs.append(Limb(label,dims,scale,mat,bounds[:3],bounds[3:],tuple(voxels)))
+            self.limbs.append(Limb(label,dims,scale,mat,bounds[:3],bounds[3:],tuple(voxels),data[tail+92*i+91]))
 
 class Hva:
     def __init__(self,data):

@@ -1,7 +1,7 @@
 """Animated layered voxel renderer, with shared CPU depth buffer.
 
-VPL lookup uses geometry-derived exposed-face normals pending indexed normal table integration.
-Projection, light direction and attachment offsets are provisional.
+VPL lookup uses authored VXL normal indices for known Westwood normal tables.
+Unknown normal types use geometric fallback. Projection/light calibration remains provisional.
 """
 from collections import OrderedDict
 from collections.abc import Sequence
@@ -12,6 +12,7 @@ from parsers.voxel_pose import (MODEL_PIXELS, steps, limb_matrix, transform, nor
     direction, rotation, rotate2, attachment_offset, LEPTON_TO_MODEL)
 import pygame
 from parsers.voxel import Vxl,Hva
+from parsers.voxel_normals import indexed_normal
 
 
 def rotate(x,y,angle):
@@ -31,7 +32,7 @@ def surface_points(model):
         occupied={(x,y,z) for x,y,z,_,_ in limb.voxels}
         points=[]
         stride=steps(limb)
-        for x,y,z,color,_ in limb.voxels:
+        for x,y,z,color,normal_index in limb.voxels:
             exposed=[(dx,dy,dz) for dx,dy,dz in ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1))
                      if (x+dx,y+dy,z+dz) not in occupied]
             if not exposed:
@@ -39,6 +40,7 @@ def surface_points(model):
             n=tuple(sum(v[i] for v in exposed) for i in range(3))
             length=sqrt(sum(v*v for v in n))
             n=tuple(v/length for v in n) if length else exposed[0]
+            n=indexed_normal(limb.normal_type,normal_index) or n
             coords=tuple(a+(p+.5)*step for a,p,step in zip(limb.minimum,(x,y,z),stride))
             points.append((*coords,color,n))
         result.append((limb,points))
