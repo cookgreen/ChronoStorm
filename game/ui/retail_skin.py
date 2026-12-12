@@ -5,6 +5,7 @@ No image bytes are distributed. Fallback is visibly labelled, never retail art.
 """
 import io
 import pygame
+from engine.font_manager import get_font, match_font, load_optional_font
 
 SIZE=(1120,760)
 # role: archive, CRC (hex), source dimensions
@@ -74,10 +75,10 @@ def fit(image,rect):
 class RetailSkin:
     def __init__(self,assets=None):
         self.images={}; self.errors={}; self.cache={}
-        self.fonts={n:pygame.font.SysFont('Arial,DejaVu Sans',n,bold=n>=22)
+        self.fonts={n:get_font('Arial,DejaVu Sans',n,bold=n>=22)
                     for n in (14,16,18,20,22,26,32,40)}
         self.cjk_path=next((p for name in ('microsoftyahei','notosanscjksc','notosanscjktc','simhei','simsun','AR PL SungtiL GB')
-                            if (p:=pygame.font.match_font(name))),None)
+                            if (p:=match_font(name))),None)
         self.cjk_fonts={}
         for role in ELEMENTS:
             try:
@@ -89,9 +90,8 @@ class RetailSkin:
     def font(self,size,value=''):
         if self.cjk_path and any('\u2e80'<=ch<='\uffef' for ch in str(value)):
             if size not in self.cjk_fonts:
-                f=pygame.font.Font(self.cjk_path,size)
-                f.set_bold(size>=22);self.cjk_fonts[size]=f
-            return self.cjk_fonts[size]
+                self.cjk_fonts[size]=load_optional_font(self.cjk_path,size,bold=size>=22)
+            return self.cjk_fonts[size] or self.fonts[size]
         return self.fonts[size]
 
     @property

@@ -1,6 +1,7 @@
 """Keyboard/mouse skirmish setup. No proprietary resources needed."""
 from game.world.skirmish_state import MatchSettings
 import pygame
+from engine.font_manager import get_font
 
 def run_menu(save_path):
     from game.skirmish_demo import run
@@ -8,9 +9,9 @@ def run_menu(save_path):
     screen=pygame.display.set_mode((800,560))
     pygame.display.set_caption('ChronoStorm | Main Menu')
     clock=pygame.time.Clock()
-    title=pygame.font.SysFont('arial',46,bold=True)
-    font=pygame.font.SysFont('arial',24)
-    small=pygame.font.SysFont('arial',17)
+    title=get_font('arial',46,bold=True)
+    font=get_font('arial',24)
+    small=get_font('arial',17)
     values=[2500,5,400,True]
     options=[list(range(500,20001,500)),[8,5,3],list(range(0,2001,100)),[False,True]]
     labels=['Starting credits','AI difficulty','Ore per deposit','Extended battle']

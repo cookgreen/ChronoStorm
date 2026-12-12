@@ -6,6 +6,7 @@ os.environ.setdefault('SDL_VIDEODRIVER','dummy')
 os.environ.setdefault('SDL_AUDIODRIVER','dummy')
 os.environ.setdefault('PYGAME_HIDE_SUPPORT_PROMPT','1')
 import pygame
+from engine.font_manager import get_font
 from engine.asset_manager import AssetManager
 from engine.resource_layout import mount_install
 from game.entities.type_registry import TypeRegistry
@@ -27,8 +28,8 @@ def main():
         mount_install(manager,args.assets,'ra2')
         reg=TypeRegistry.load(manager,loose_dir=args.assets)
         factory=UnitFactory(reg,manager,PalParser(manager.get_file('unittem.pal')).colors)
-        font=pygame.font.SysFont('sans',18)
-        small=pygame.font.SysFont('sans',14)
+        font=get_font('sans',18)
+        small=get_font('sans',14)
         headings=tuple(range(0,32,4))
         cell_w,cell_h=148,126
         sheet=pygame.Surface((140+8*cell_w,80+len(args.units)*cell_h))

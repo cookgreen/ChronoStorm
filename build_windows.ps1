@@ -17,7 +17,7 @@ git ls-files -- data config campaigns | ForEach-Object {
 New-Item -ItemType Directory -Force -Path (Join-Path $out 'assets/mix') | Out-Null
 Copy-Item LICENSE, README.md -Destination $out
 @'
-ChronoStorm v0.1.0 Alpha - Windows x64 portable player
+ChronoStorm v0.1.1 Alpha - Windows x64 portable player
 
 1. Extract the entire ZIP into a writable folder.
 2. Double-click ChronoStorm.exe. Keep the _internal and data folders next to it.
@@ -26,6 +26,7 @@ ChronoStorm v0.1.0 Alpha - Windows x64 portable player
 4. Select Skirmish in the game menu.
 
 No separate Python or Pygame installation is required.
+Hotfix: invalid Windows system font records no longer abort UI startup.
 Original proprietary game archives are not included.
 This is an unsigned early Alpha. Windows may display an unfamiliar-publisher
 warning; verify the source and download from the official project page.

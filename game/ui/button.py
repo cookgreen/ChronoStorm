@@ -1,4 +1,5 @@
 import pygame
+from engine.font_manager import get_font
 from game.ui.widget import Widget
 
 class Button(Widget):
@@ -8,7 +9,7 @@ class Button(Widget):
         self.is_hovered = False
         self.is_pressed = False
         self.shp_frames = shp_frames # 引入 SHP 动画帧数组
-        self.font = pygame.font.SysFont("arial", 16)
+        self.font = get_font("arial", 16)
         self.on_click = None
         self.icon = None
         self.disabled = False

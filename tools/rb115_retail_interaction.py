@@ -5,6 +5,7 @@ import argparse,json,math
 from pathlib import Path
 from time import perf_counter
 import pygame
+from engine.font_manager import get_font
 from engine.core import EngineCore
 from game.world.stock_setup import StockSetup
 from game.entities.unit import shp_facing_from_grid, voxel_heading_from_grid
@@ -87,8 +88,8 @@ def main():
         key(pygame.K_p)
         verify('resume',not e.match.paused)
         # Actual decoded original art, shown enlarged for inspection only.
-        font=pygame.font.SysFont('arial',17)
-        label=pygame.font.SysFont('arial',15)
+        font=get_font('arial',17)
+        label=get_font('arial',15)
         sheet=pygame.Surface((1120,510));sheet.fill((31,39,43))
         dirs=[('N',-1,-1),('NW',-1,0),('W',-1,1),('SW',0,1),('S',1,1),('SE',1,0),('E',1,-1),('NE',0,-1)]
         atlas=[]

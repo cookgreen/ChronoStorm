@@ -1,4 +1,5 @@
 import pygame
+from engine.font_manager import get_font
 from game.ui.widget import Widget
 
 class Label(Widget):
@@ -9,7 +10,7 @@ class Label(Widget):
         self.text_color = text_color
         self.text_align = text_align
         self.font_size = font_size
-        self.font = pygame.font.SysFont("arial", font_size, bold=True)
+        self.font = get_font("arial", font_size, bold=True)
 
     def draw(self, surface):
         if not self.is_visible: return

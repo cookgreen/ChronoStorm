@@ -49,8 +49,23 @@ def self_test():
     ET.parse(ROOT / "data" / "sidebar_sov.xml")
     pygame.display.init()
     pygame.display.set_mode((64, 64))
-    pygame.display.quit()
-    print("ChronoStorm packaged runtime smoke test passed.")
+    # Reproduce the Windows registry TypeError reported by a player.
+    from unittest.mock import patch
+    from engine import font_manager
+    from game.ui.retail_skin import RetailSkin
+    from game.ui.button import Button
+    from game.ui.label import Label
+    try:
+        with patch.object(pygame.font, "SysFont", side_effect=TypeError("expected str, bytes or os.PathLike object, not int")):
+            with patch.object(font_manager, "_system_fonts_failed", False):
+                skin = RetailSkin()
+                assert skin.font(18).render("ChronoStorm", True, (255, 255, 255)).get_width() > 0
+                assert Button("test", 0, 0, 100, 30).font is not None
+                assert Label("test", 0, 0, 100, 30, "Text", "left", 16).font is not None
+                assert font_manager._system_fonts_failed
+    finally:
+        pygame.quit()
+    print("ChronoStorm packaged runtime and font crash regression passed.")
 
 def run():
     os.chdir(ROOT)
