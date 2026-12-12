@@ -12,6 +12,8 @@ class UnitFactory:
         self.assets = assets
         self.palette = palette
         self.sprites = {}
+        self.vpl = None
+        self._vpl_checked = False
 
     @staticmethod
     def _voxel_palette(data, owner=None, theater_palette=None):
@@ -45,10 +47,16 @@ class UnitFactory:
                 # the Rules turret flag is not set. Keep its body model intact.
                 armed_harvester=spec.id.casefold()=='harv'
                 layered=spec.turret or armed_harvester
+                if not self._vpl_checked:
+                    from parsers.vpl import Vpl
+                    raw=self.assets.get_file('voxels.vpl')
+                    if raw: self.vpl=Vpl(raw)
+                    else: print('VPL absent: using provisional geometric RGB shading')
+                    self._vpl_checked=True
                 voxel_palette = self._voxel_palette(vxl, owner, self.palette)
                 self.sprites[key+'.vxl'+suffix] = sprite_from_voxel(vxl,hva,voxel_palette,
                     turret=part('tur') if layered else None,
-                    barrel=part('barl') if layered else None,turret_offset=spec.turret_offset)
+                    barrel=part('barl') if layered else None,turret_offset=spec.turret_offset,vpl=self.vpl)
             u=Unit(self.sprites[key+'.vxl'+suffix],x,y,speed=max(.1,spec.speed/2),unit_type=spec)
             u.owner_art=lambda name:self.create(identifier,x,y,name).shp
             return u

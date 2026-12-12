@@ -1,7 +1,7 @@
 """Animated layered voxel renderer, with shared CPU depth buffer.
 
-Lighting uses geometry-derived exposed-face normals, not the original
-Westwood indexed normal table. Projection and attachment offsets are provisional.
+VPL lookup uses geometry-derived exposed-face normals pending indexed normal table integration.
+Projection, light direction and attachment offsets are provisional.
 """
 from collections import OrderedDict
 from collections.abc import Sequence
@@ -91,7 +91,7 @@ class VoxelSprite:
     """Stable world-sized canvas and shared body/turret/barrel depth buffer."""
     CACHE_BYTES=8*1024*1024
 
-    def __init__(self, vxl, hva, palette=None, turret=None, barrel=None, turret_offset=0):
+    def __init__(self, vxl, hva, palette=None, turret=None, barrel=None, turret_offset=0, vpl=None):
         self.parts=[]
         for role,pair in [('body',(vxl,hva)),('turret',turret),('barrel',barrel)]:
             if pair is None: continue
@@ -101,6 +101,7 @@ class VoxelSprite:
                 raise ValueError('VXL/HVA limb mismatch: '+role)
             self.parts.append((role,model,motion,surface_points(model)))
         self.palette=palette or self.parts[0][1].palette
+        self.vpl=vpl
         self.turret_offset=turret_offset
         self.cache=OrderedDict()
         self.frame_count=max((motion.frames for _,_,motion,_ in self.parts if motion),default=1)
@@ -184,7 +185,8 @@ class VoxelSprite:
                         if pitch: nx,nz=rotate2(nx,nz,cp,sp)
                         nx,ny=rotate2(nx,ny,ca,sa)
                         length=max(1e-6,sqrt(nx*nx+ny*ny+nz*nz))
-                        rgb=lit_rgb(self.palette[color],(-.4*nx-.5*ny+.768*nz)/length)
+                        dot=(-.4*nx-.5*ny+.768*nz)/length
+                        rgb=self.palette[self.vpl.lookup(color,dot)] if self.vpl is not None else lit_rgb(self.palette[color],dot)
                         shades[shade_key]=rgb
                     for yy in range(max(0,py-sh//2),min(height,py-sh//2+sh)):
                         for xx in range(max(0,px-sw//2),min(width,px-sw//2+sw)):
@@ -198,5 +200,5 @@ class VoxelSprite:
         return shadow
 
 
-def sprite_from_voxel(vxl,hva,palette=None,*,turret=None,barrel=None,turret_offset=0):
-    return VoxelSprite(vxl,hva,palette,turret,barrel,turret_offset)
+def sprite_from_voxel(vxl,hva,palette=None,*,turret=None,barrel=None,turret_offset=0,vpl=None):
+    return VoxelSprite(vxl,hva,palette,turret,barrel,turret_offset,vpl)

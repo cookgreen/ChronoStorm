@@ -274,6 +274,18 @@ class BuildingFactory:
         building.simple_damage = self._boolean(art,'simpledamage',True) and not decorative
         building.build_spec = spec
         building.owner = owner
+        building.capturable=self._boolean(rules,'capturable')
+        building.cash_amount=max(0,self._integer(rules,'producecashamount'))
+        building.cash_delay=max(1,self._integer(rules,'producecashdelay',100))/15.0
+        building.cash_elapsed=0.0
+        def capture_art(new_owner):
+            # Keep runtime identity and HP; reload only faction-colored art.
+            visual=self.create(identifier,x,y,new_owner)
+            for attr in ('shp','bib_image','animation_layers','buildup_frames','current_frame'):
+                setattr(building,attr,getattr(visual,attr))
+            building.animation_times=[0.0 for _ in building.animation_layers]
+            building._last_tracks=[None for _ in building.animation_layers]
+        building.capture_art=capture_art
         if type_info:
             building.max_health = building.health = type_info.strength
             building.armor = type_info.armor

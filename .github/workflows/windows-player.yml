@@ -43,6 +43,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Font regression tests failed' }
           python -m unittest discover -s tests -p test_rb14_compatibility.py -v
           if ($LASTEXITCODE -ne 0) { throw 'RB14 regression tests failed' }
+          python -m unittest discover -s tests -p test_rb14_gameplay.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'RB14 gameplay regression tests failed' }
       - name: Build portable player
         shell: pwsh
         run: ./build_windows.ps1

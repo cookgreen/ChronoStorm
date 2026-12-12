@@ -236,7 +236,8 @@ class EngineCore:
             if (p.x,p.y) not in data.tiles: raise ValueError('Placement outside map: '+p.identifier)
             x,y=data.normalize(p.x,p.y)
             if p.kind=='Structures':
-                b=self.building_factory.create(p.identifier,x,y,p.owner)
+                owner='Neutral' if neutral_only and p.owner.casefold() in ('neutral','special') else p.owner
+                b=self.building_factory.create(p.identifier,x,y,owner)
                 if not all(world.map.contains(c) for c in footprint((x,y),b.build_spec.foundation)):
                     raise ValueError('Invalid structure footprint: '+p.identifier)
                 b.health=max(0,min(b.max_health,b.max_health*p.health//256))
@@ -254,6 +255,7 @@ class EngineCore:
         metadata=getattr(unit.unit_type,'mobile_art',None)
         unit.kind='HARVESTER' if identifier.casefold() in ('harv','cmin') or (metadata and metadata.harvester) else identifier.upper()
         unit.cargo=0
+        unit.engineer=self.type_registry.rules.get_bool(identifier,'Engineer',False)
         if unit.kind!='HARVESTER' or identifier.casefold()=='harv':
             for name in (unit.unit_type.primary,unit.unit_type.secondary):
                 weapon=self.weapon_registry.get(name)
@@ -430,8 +432,16 @@ class EngineCore:
                                 and self.game_world.controllable(u)),None)
                         if u: self.audio.play(self.type_registry.rules.get_string(u.unit_type.id,'VoiceSelect'))
                     else:
-                        u=self.game_world.select_at(pos, self.drag_additive)
-                        if u and u.unit_type: self.audio.play(self.type_registry.rules.get_string(u.unit_type.id,'VoiceSelect'))
+                        world=self.game_world
+                        target=world.enemy_at(pos)
+                        # Retail left-click on an enemy or capturable structure
+                        # issues an order when units are selected, rather than clearing selection.
+                        if target is not None and (world.capture_selected(target) or world.attack_selected(target)):
+                            from engine.stock_audio import command_voice_event
+                            self.audio.play(command_voice_event(world,self.type_registry.rules,target))
+                        else:
+                            u=world.select_at(pos, self.drag_additive)
+                            if u and u.unit_type: self.audio.play(self.type_registry.rules.get_string(u.unit_type.id,'VoiceSelect'))
                 self.drag_start = None
 
         mouse_pos = pygame.mouse.get_pos()

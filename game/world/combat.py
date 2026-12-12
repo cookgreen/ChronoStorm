@@ -19,6 +19,7 @@ def number(value, default):
 class Warhead:
     id: str
     verses: tuple = (1.0,) * len(ARMORS)
+    temporal: bool = False
 
     def multiplier(self, armor):
         try:
@@ -69,7 +70,7 @@ class WeaponRegistry:
                     value = value.strip()
                     verses.append(max(0.0, number(value[:-1],100)/100
                                       if value.endswith('%') else number(value,1)))
-                wh = Warhead(wh_id, tuple((verses+[1.0]*11)[:11]))
+                wh = Warhead(wh_id, tuple((verses+[1.0]*11)[:11]),wh_data.get('temporal','no').casefold() in ('yes','true','1'))
                 def flag(key, default):
                     return p_data.get(key,default).casefold() in ('yes','true','1')
                 projectile = Projectile(p_id, flag('ag','yes'), flag('aa','no'),
@@ -117,7 +118,7 @@ def damage_for(weapon, armor):
 def available_weapons(unit, target):
     airborne = bool(getattr(target, "is_airborne", False))
     return [w for w in unit.weapons if (w.projectile.air if airborne else w.projectile.ground)
-            and w.range >= w.minimum_range and damage_for(w,target.armor)>0]
+            and w.range >= w.minimum_range and (damage_for(w,target.armor)>0 or (w.warhead.temporal and w.warhead.multiplier(target.armor)>0))]
 
 
 def in_range(weapon, distance):
@@ -139,6 +140,7 @@ def combat_step(units, dt, allies=(), buildings=(), can_see=None):
     targets = live + [b for b in buildings if b.health > 0]
     can_see = can_see or (lambda owner,target: True)
     pending = []
+    temporal_active=set()
     live_ids = {id(t) for t in targets}
     # Neutral scenery cannot be attacked under the current hostility rules.
     hostile_targets=[v for v in targets if v.owner.casefold() not in ('neutral','special','')]
@@ -147,6 +149,8 @@ def combat_step(units, dt, allies=(), buildings=(), can_see=None):
         target = u.attack_target
         if id(target) not in live_ids or (target is not None and (not hostile(u,target,allies) or not can_see(u.owner,target) or not available_weapons(u,target))):
             u.attack_target = target = None
+        if target is not None and not u.movement.path and any(w.warhead.temporal and in_range(w,distance(u,target)) for w in available_weapons(u,target)):
+            temporal_active.add(id(target))
         if u.movement.path or u.cooldown > 1e-9 or not u.weapons:
             continue
         if target is None:
@@ -171,7 +175,20 @@ def combat_step(units, dt, allies=(), buildings=(), can_see=None):
             u.fire_time = u.fire_sequence.count/u.fire_sequence.fps
         damage = damage_for(weapon,target.armor)
         u.cooldown = weapon.cooldown
-        pending.append((target,Shot((u.grid_x,u.grid_y),(target.grid_x,target.grid_y),damage)))
+        if weapon.warhead.temporal:
+            temporal_active.add(id(target))
+            u.attack_target=target
+            # Approximate erasure charge: repeated temporal hits, not normal explosive damage.
+            target.temporal_progress=getattr(target,'temporal_progress',0)+max(1,damage)
+            if target.temporal_progress>=target.health:
+                pending.append((target,Shot((u.grid_x,u.grid_y),(target.grid_x,target.grid_y),int(target.health))))
+            else:
+                pending.append((target,Shot((u.grid_x,u.grid_y),(target.grid_x,target.grid_y),0)))
+        else:
+            pending.append((target,Shot((u.grid_x,u.grid_y),(target.grid_x,target.grid_y),damage)))
+    for target in targets:
+        if id(target) not in temporal_active and hasattr(target,'temporal_progress'):
+            target.temporal_progress=0
     for target,shot in pending:
         target.health = max(0,target.health-shot.damage)
     return [shot for _,shot in pending]

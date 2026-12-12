@@ -38,13 +38,12 @@ class World:
     def add_building(self, building):
         self.buildings.append(building)
 
+    def building_cells(self):
+        return {c for b in self.buildings if b.health>0
+                for c in footprint_cells((b.grid_x,b.grid_y),(b.width_tiles,b.height_tiles))}
+
     def blocked_cells(self, unit=None):
-        return (self.map.blocked_for(unit) if unit is not None else self.map.terrain_blocked) | {
-            (x, y)
-            for b in self.buildings
-            for x in range(b.grid_x, b.grid_x + b.width_tiles)
-            for y in range(b.grid_y, b.grid_y + b.height_tiles)
-        }
+        return (self.map.blocked_for(unit) if unit is not None else self.map.terrain_blocked) | self.building_cells()
 
     @staticmethod
     def draw_depth(entity):
@@ -67,15 +66,36 @@ class World:
             if (unit.selected and self.controllable(unit)
                     and hostile(unit,target,self.allies) and available_weapons(unit,target)):
                 unit.attack_target = target
+                unit.capture_target = None
                 unit.stop()
                 unit.chase_retry = 0.0
                 accepted = True
         return accepted
 
+    def capture_selected(self,target):
+        if not getattr(target,'capturable',False) or target.health<=0 or getattr(target,'is_constructing',False):
+            return False
+        if target.owner.casefold()==self.player_owner.casefold(): return False
+        engineers=[u for u in self.units if u.selected and self.controllable(u) and getattr(u,'engineer',False)]
+        for u in sorted(engineers,key=lambda u:distance(u,target)):
+            blocked=self.blocked_cells(u)|self.occupied_by_others(u)
+            x,y=target.grid_x,target.grid_y
+            w,h=target.width_tiles,target.height_tiles
+            cells={(a,b) for a in range(x-1,x+w+1) for b in range(y-1,y+h+1)
+                   if (a in (x-1,x+w)) != (b in (y-1,y+h))}
+            for cell in sorted(cells,key=lambda c:(hypot(c[0]-u.grid_x,c[1]-u.grid_y),c)):
+                if self.map.contains(cell) and cell not in blocked and u.move_to(cell,self.map,blocked):
+                    u.attack_target=None
+                    u.capture_target=target
+                    return True
+        return False
+
     def command_at(self, pos):
         target = self.enemy_at(pos)
-        if target is not None and self.attack_selected(target):
-            return True
+        if target is not None:
+            if self.capture_selected(target): return True
+            if self.attack_selected(target): return True
+            if target.owner.casefold() not in ('neutral','special',''): return False
         return self.move_selected(pos)
 
     def firing_cell(self, unit, target, blocked):
@@ -234,6 +254,7 @@ class World:
                                    can_step=getattr(self.map,'bridge_gate',lambda unit:None)(unit))
                 if slot is not None and unit.move_to(slot,self.map,blocked):
                     unit.attack_target = None
+                    unit.capture_target = None
                     accepted=success=True
             finally:
                 if changed and not success:
@@ -247,7 +268,7 @@ class World:
             self.intelligence.update(self)
         t1=perf_counter()
         self.units[:] = [u for u in self.units if u.health > 0]
-        building_cells={(x,y) for b in self.buildings for x in range(b.grid_x,b.grid_x+b.width_tiles) for y in range(b.grid_y,b.grid_y+b.height_tiles)}
+        building_cells=self.building_cells()
         reservations=Counter(c for u in self.units for c in self.occupied_keys(u))
         shift=self._retry_cursor%max(1,len(self.units))
         ordered=self.units[shift:]+self.units[:shift]
@@ -274,7 +295,18 @@ class World:
                         return self.occupancy_key(unit,cell) in reservations
                 return footprint_segment_clear(start,end,unit.movement.footprint,self.map.cols,self.map.rows,terrain,building_cells,LayerReservations())
             unit.update(dt, self.map, can_enter)
-            reservations.update(self.occupied_keys(unit))
+            target=getattr(unit,'capture_target',None)
+            if target is not None:
+                if target.health<=0 or target.owner.casefold()==unit.owner.casefold() or target not in self.buildings:
+                    unit.capture_target=None
+                elif not unit.movement.path and distance(unit,target)<=1.01:
+                    transfer=getattr(target,'capture_art',None)
+                    if transfer: transfer(unit.owner)
+                    target.owner=unit.owner
+                    target.cash_elapsed=0.0
+                    unit.capture_target=None
+                    unit.health=0
+            if unit.health>0: reservations.update(self.occupied_keys(unit))
         t2=perf_counter()
         self.shots = [(shot,ttl-dt) for shot,ttl in self.shots if ttl > dt]
         self.shots.extend((shot,.12) for shot in combat_step(self.units,dt,self.allies,self.buildings,self.intelligence.sees if self.intelligence is not None else None))

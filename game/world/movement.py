@@ -37,8 +37,15 @@ class GridMovement:
         budget = max(0.0, dt) * self.speed
         while self.path and budget > 0:
             tx, ty = self.path[0]
-            if ((self.x, self.y) == self.cell and can_enter is not None
-                    and not can_enter(self.cell, (tx, ty))):
+            if can_enter is not None and not can_enter(self.cell, (tx, ty)):
+                # A newly occupied destination can invalidate even an in-flight edge.
+                # Retreat along the reserved edge rather than crossing the obstruction.
+                remaining=hypot(self.x-self.cell[0],self.y-self.cell[1])
+                if remaining:
+                    fraction=min(1.,budget/remaining)
+                    self.x+=(self.cell[0]-self.x)*fraction
+                    self.y+=(self.cell[1]-self.y)*fraction
+                    if fraction==1.: self.x,self.y=map(float,self.cell)
                 self.blocked = True
                 break
             dx, dy = tx - self.x, ty - self.y

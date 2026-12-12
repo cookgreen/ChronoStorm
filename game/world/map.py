@@ -19,6 +19,7 @@ class IsometricMap:
         self.atlas = None
         self.terrain_blocked = set()
         self.land_types = {}
+        self.ramp_cells = set()
         self.static_blocked = set()
         self.heights = (0,)
         self._dim_tiles = {}
@@ -46,6 +47,7 @@ class IsometricMap:
         self._visible_cache_key = None
         self._visible_cache = ()
         self.land_types.clear()
+        self.ramp_cells.clear()
         self._static_regions.clear()
         if hasattr(self,'_bounds'): del self._bounds
         self.heights = tuple(sorted({tile.height for tile in self.tiles.values()})) or (0,)
@@ -63,7 +65,9 @@ class IsometricMap:
             if art_key not in seen_art:
                 self._art_bounds = extend_art_bounds(self._art_bounds,info)
                 seen_art.add(art_key)
-            if info is not None: self.land_types[cell]=info.land
+            if info is not None:
+                self.land_types[cell]=info.land
+                if getattr(info,'slope',0): self.ramp_cells.add(cell)
             if info is None or info.land in (7,8,9,15):
                 self.terrain_blocked.add(cell)
         self.static_blocked = {data.normalize(*c) for c in data.terrain_objects if c in data.tiles}
@@ -116,16 +120,25 @@ class IsometricMap:
                 m.cell not in self.bridges.cells)
 
     def bridge_gate(self, unit, mode=None):
-        if not self.bridges.cells:
+        if self.tiles is None and not self.bridges.cells:
             return None
-        if self.bridge_mode(unit,mode)=='deck':
-            return self.bridges.allows
-        # Lower road/terrain is not a ramp to the elevated deck entrances.
-        def ground_gate(a,b):
-            if a in self.bridges.cells or b in self.bridges.cells:
-                return self.height_at(*a)==self.height_at(*b)
+        deck=self.bridge_mode(unit,mode)=='deck'
+        size=getattr(getattr(unit,'movement',None),'footprint',(1,1))
+        def gate(a,b):
+            # Validate every occupied cell, including the two sides of a diagonal.
+            for dx in range(size[0]):
+                for dy in range(size[1]):
+                    c,d=(a[0]+dx,a[1]+dy),(b[0]+dx,b[1]+dy)
+                    if not self.contains(c) or not self.contains(d): return False
+                    on_bridge=c in self.bridges.cells or d in self.bridges.cells
+                    if on_bridge and deck:
+                        if not self.bridges.allows(c,d): return False
+                        continue
+                    delta=abs(self.height_at(*c)-self.height_at(*d))
+                    if delta and (on_bridge or delta>1 or not ({c,d}&self.ramp_cells)):
+                        return False
             return True
-        return ground_gate
+        return gate
 
     def step_allowed(self, unit, start, end, mode=None):
         gate=self.bridge_gate(unit,mode)

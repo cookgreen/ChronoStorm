@@ -356,6 +356,14 @@ class BaseController:
         self.rally_points = {k: (b, c) for k, (b, c) in self.rally_points.items()
                              if self.own_building(b, operational=True)}
         for house in self.houses.values():
+            if house.name.casefold() not in ('neutral','special',''):
+                for building in house.buildings:
+                    amount=getattr(building,'cash_amount',0)
+                    if amount and dt>0:
+                        building.cash_elapsed=getattr(building,'cash_elapsed',0.)+dt
+                        ticks=int(building.cash_elapsed/building.cash_delay)
+                        building.cash_elapsed-=ticks*building.cash_delay
+                        house.credits+=ticks*amount
             if self.transport is None:
                 mine(house,self.ore,dt)
             house.update(dt,lambda spec: self.spawn(house,spec))
