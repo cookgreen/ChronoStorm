@@ -14,11 +14,16 @@ def house_rgb(rules,owner,fallback):
     value=rules.get_string('Colors',name,'') if name else ''
     return hsv_color(value) if value else fallback
 
-def remap_palette(palette,base,first=16,last=31):
+def remap_palette(palette,base,first=16,last=31,*,saturation=1.):
     if len(palette)!=256 or not 0<=first<=last<=255: raise ValueError('Invalid remap palette/range')
     result=list(palette)
     if base is None: return result
     h,s,v=rgb_to_hsv(*(x/255 for x in base[:3]))
+    if not isfinite(saturation) or not 0<=saturation<=1: raise ValueError('Invalid remap saturation')
+    # Quantize the chosen house color first, matching the screenshot experiment.
+    if saturation!=1.:
+        base=tuple(round(c*255) for c in hsv_to_rgb(h,s*saturation,v))
+        h,s,v=rgb_to_hsv(*(x/255 for x in base))
     peak=max(1,max(max(palette[i][:3]) for i in range(first,last+1)))
     for i in range(first,last+1):
         shade=max(palette[i][:3])/peak
@@ -29,3 +34,9 @@ def remap_palette(palette,base,first=16,last=31):
 
 def lit_palette(palette,factors):
     return tuple(tuple(max(0,min(255,round(c*k/256))) for c,k in zip(rgb[:3],factors)) for rgb in palette)
+
+
+def rgb565_palette(palette,factors=(256,256,256)):
+    """Optional 5/6/5 display quantization; standard expansion, not native MMX parity."""
+    return tuple(tuple(round((min(255,max(0,int(c*k/256)))>>shift)*255/((1<<(8-shift))-1))
+                       for c,k,shift in zip(rgb[:3],factors,(3,2,3))) for rgb in palette)

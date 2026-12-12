@@ -14,7 +14,7 @@ import pygame
 from parsers.voxel import Vxl,Hva
 from parsers.voxel_normals import indexed_normal
 from engine.rendering.voxel_lighting import VoxelLighting, transformed_normal
-from engine.rendering.palette_remap import lit_palette
+from engine.rendering.palette_remap import lit_palette, rgb565_palette
 
 
 def rotate(x,y,angle):
@@ -146,7 +146,8 @@ class VoxelSprite:
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
-        palette=lit_palette(self.palette,factors) if factors!=(256,256,256) else self.palette
+        palette=(rgb565_palette(self.palette,factors) if self.lighting.rgb565 else
+                 lit_palette(self.palette,factors) if factors!=(256,256,256) else self.palette)
         width,height=self.canvas_size
         ox,oy=self.ground_anchor
         out=pygame.Surface(self.canvas_size,pygame.SRCALPHA)
@@ -174,6 +175,7 @@ class VoxelSprite:
                     ext[1]+=abs(y*.5-z)*self.scale
                 sw,sh=(max(1,min(8,ceil(v))) for v in ext)
                 shades={}
+                normals={}
                 for x,y,z,color,n in points:
                     X,Y,Z=transform(m,(x,y,z))
                     if pitch:
@@ -189,12 +191,16 @@ class VoxelSprite:
                     shade_key=(color,n)
                     rgb=shades.get(shade_key)
                     if rgb is None:
-                        normal=transformed_normal(nm,n,(hull if role=='body' else turret)*pi/16,pitch)
+                        if n not in normals:
+                            normal=transformed_normal(nm,n,(hull if role=='body' else turret)*pi/16,pitch)
+                            if self.vpl is not None:
+                                normals[n]=min(16,len(self.vpl.sections)-1) if n==(0.,0.,0.) else self.lighting.section(normal,len(self.vpl.sections))
+                            else:
+                                normals[n]=self.lighting.diffuse(normal)
                         if self.vpl is not None:
-                            section=min(16,len(self.vpl.sections)-1) if n==(0.,0.,0.) else self.lighting.section(normal,len(self.vpl.sections))
-                            rgb=palette[self.vpl.index(color,section)]
+                            rgb=palette[self.vpl.index(color,normals[n])]
                         else:
-                            rgb=lit_rgb(palette[color],self.lighting.diffuse(normal))
+                            rgb=lit_rgb(palette[color],normals[n])
                         shades[shade_key]=rgb
                     for yy in range(max(0,py-sh//2),min(height,py-sh//2+sh)):
                         for xx in range(max(0,px-sw//2),min(width,px-sw//2+sw)):

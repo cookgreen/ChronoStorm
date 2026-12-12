@@ -49,6 +49,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'RB14-V regression tests failed' }
           python -m unittest discover -s tests -p test_rb14_visual_baseline.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Visual baseline regression tests failed' }
+          python -m unittest discover -s tests -p test_rb14_reference_profile.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Reference profile regression tests failed' }
       - name: Build portable player
         shell: pwsh
         run: ./build_windows.ps1

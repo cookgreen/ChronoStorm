@@ -41,8 +41,9 @@ class VoxelLighting:
     light: tuple=LEGACY_VECTOR
     view: tuple=(0.,-.447214,.894427)
     specular: float=3.
+    rgb565: bool=False
     def __post_init__(self):
-        if self.mode not in ('legacy','retail','corrected','custom'): raise ValueError('Unknown lighting mode')
+        if self.mode not in ('legacy','retail','corrected','custom','reference'): raise ValueError('Unknown lighting mode')
         if not isfinite(self.specular) or self.specular<1: raise ValueError('Specular must be >=1')
         for key in ('light','view'):
             v=normalize(getattr(self,key))
@@ -59,7 +60,12 @@ class VoxelLighting:
             if len(v)!=3: raise ValueError('VoxelLightSource expects XYZ')
             vec=(v[0],v[1],-v[2])
         # Visual baseline favored model-up viewing for the provisional camera.
-        return cls(mode,vec,(0.,0.,1.) if mode!='legacy' else (0.,-.447214,.894427))
+        return cls(mode,vec,(0.,0.,1.) if mode!='legacy' else (0.,-.447214,.894427),
+                   rgb565=rules.get_bool('AudioVisual','ChronoStormRGB565',False))
+    @property
+    def remap_saturation(self):
+        return .65 if self.mode=='reference' else 1.
+
     def section(self,normal,count=32):
         if count<1: raise ValueError('Empty shade table')
         n=normalize(normal)
@@ -73,6 +79,11 @@ class VoxelLighting:
             h=max(0.,dot(n,half))
             highlight=h/(self.specular-(self.specular-1.)*h)
             value=(max(0.,d)+highlight)*.5
-        return min(count-1,max(0,int(value*count)))
+        page=min(count-1,max(0,int(value*count)))
+        if self.mode=='reference' and count>1:
+            # Screenshot-calibrated artistic profile, not native page selection.
+            low,high=round(4*(count-1)/31),round(22*(count-1)/31)
+            page=low+round(page*(high-low)/(count-1))
+        return page
     def diffuse(self,normal):
         return dot(normalize(normal),self.light)

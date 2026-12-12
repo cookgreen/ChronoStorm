@@ -65,7 +65,7 @@ class UnitFactory:
                         base=owner_color(owner)
                         if hasattr(self.registry,'rules'): base=house_rgb(self.registry.rules,owner,base)
                     first,last=(self.vpl.first_remap,self.vpl.last_remap) if self.vpl else (16,31)
-                    voxel_palette=remap_palette(voxel_palette,base,first,last)
+                    voxel_palette=remap_palette(voxel_palette,base,first,last,saturation=self.lighting.remap_saturation)
                 self.sprites[key+'.vxl'+suffix] = sprite_from_voxel(vxl,hva,voxel_palette,
                     turret=part('tur') if layered else None,
                     barrel=part('barl') if layered else None,turret_offset=spec.turret_offset,vpl=self.vpl,lighting=self.lighting)

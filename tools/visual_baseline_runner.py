@@ -65,10 +65,10 @@ def main(argv=None):
     report=dict(reference_sha256=sha256(ref.read_bytes()).hexdigest(),crops=crops,reference_metrics=reference,
                 method='Approximate blue/neutral mask; unpaired distribution comparison; not native pixel parity',scenes=[],verified_native=False)
     for theater in ('tem','sno','urb'):
-        for variant,extra,view in [('old-view-no-extra',0.,(0,-.447214,.894427)),('new-view-extra',None,(0,0,1))]:
+        for variant,extra,view in [('old-view-no-extra',0.,(0,-.447214,.894427)),('new-view-extra',None,(0,0,1)),('reference-profile',None,(0,0,1))]:
             folder=out/(theater+'_'+variant)
             args=['--assets',a.assets,'--edition',a.edition,'--output',str(folder),'--theater',theater,'--owner','Allied',
-                  '--mode','retail','--view-vector',*map(str,view),'--ambient','1','--units',*a.units,'--headings',*map(str,a.headings)]
+                  '--mode','reference' if variant=='reference-profile' else 'retail','--terrain-background','--view-vector',*map(str,view),'--ambient','1','--units',*a.units,'--headings',*map(str,a.headings)]
             if extra is not None: args+=['--extra-light',str(extra)]
             lab(args)
             row=dict(theater=theater,variant=variant,atlas=str(folder/'atlas.png'))
