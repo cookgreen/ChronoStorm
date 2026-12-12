@@ -53,6 +53,7 @@ Reports: logs/map-compatibility.json and logs/map-errors.jsonl
 Voxel lab: ChronoStorm.exe --voxel-lab --assets "D:\Games\RA2" --output voxel-lab --units HTNK MTNK APOC --view
 Pixel compare: ChronoStorm.exe --voxel-compare --help
 VPL calibration: ChronoStorm.exe --voxel-calibrate --help
+Visual baseline: ChronoStorm.exe --visual-baseline --help
 '@ | Set-Content -Encoding utf8 (Join-Path $out 'START-HERE.txt')
 # Keep a text marker so ZIP archives preserve the optional assets folder.
 'Place only your own legally acquired game archives here, or select the installation at startup.' | Set-Content -Encoding utf8 (Join-Path $out 'assets/mix/README.txt')

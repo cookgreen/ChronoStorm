@@ -78,6 +78,9 @@ def run():
     if sys.argv[1:2] == ['--audit-maps']:
         from tools.map_compatibility_audit import main as audit_maps
         raise SystemExit(audit_maps(sys.argv[2:]))
+    if sys.argv[1:2] == ['--visual-baseline']:
+        from tools.visual_baseline_runner import main as baseline
+        raise SystemExit(baseline(sys.argv[2:]))
     if sys.argv[1:2] == ['--voxel-lab']:
         from tools.voxel_lab import main as lab
         raise SystemExit(lab(sys.argv[2:]))

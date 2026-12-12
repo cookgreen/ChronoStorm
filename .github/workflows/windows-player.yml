@@ -47,6 +47,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'RB14 gameplay regression tests failed' }
           python -m unittest discover -s tests -p test_rb14_voxel_lighting.py -v
           if ($LASTEXITCODE -ne 0) { throw 'RB14-V regression tests failed' }
+          python -m unittest discover -s tests -p test_rb14_visual_baseline.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Visual baseline regression tests failed' }
       - name: Build portable player
         shell: pwsh
         run: ./build_windows.ps1
@@ -59,7 +61,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Frozen smoke test failed: $LASTEXITCODE" }
           & ./dist/ChronoStorm/ChronoStorm.exe --audit-maps --help
           if ($LASTEXITCODE -ne 0) { throw 'Frozen audit CLI failed' }
-          foreach ($flag in @('--voxel-lab','--voxel-compare','--voxel-calibrate')) {
+          foreach ($flag in @('--voxel-lab','--voxel-compare','--voxel-calibrate','--visual-baseline')) {
             & ./dist/ChronoStorm/ChronoStorm.exe $flag --help
             if ($LASTEXITCODE -ne 0) { throw "Frozen voxel CLI failed: $flag" }
           }
