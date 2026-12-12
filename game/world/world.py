@@ -76,6 +76,7 @@ class World:
         if not getattr(target,'capturable',False) or target.health<=0 or getattr(target,'is_constructing',False):
             return False
         if target.owner.casefold()==self.player_owner.casefold(): return False
+        if target.owner.casefold() not in ('neutral','special') and not hostile(type('Owner',(),{'owner':self.player_owner})(),target,self.allies): return False
         engineers=[u for u in self.units if u.selected and self.controllable(u) and getattr(u,'engineer',False)]
         for u in sorted(engineers,key=lambda u:distance(u,target)):
             blocked=self.blocked_cells(u)|self.occupied_by_others(u)
@@ -179,6 +180,7 @@ class World:
         for u in self.units:
             if u.selected and self.controllable(u):
                 u.attack_target = None
+                u.capture_target = None
                 u.stop()
 
     def occupancy_key(self, unit, cell):
@@ -294,7 +296,12 @@ class World:
                     def __contains__(_,cell):
                         return self.occupancy_key(unit,cell) in reservations
                 return footprint_segment_clear(start,end,unit.movement.footprint,self.map.cols,self.map.rows,terrain,building_cells,LayerReservations())
-            unit.update(dt, self.map, can_enter)
+            def revalidate(start,end):
+                # Existing reservations are honored; only new static blockers
+                # or terrain changes can invalidate an in-flight edge.
+                return (self.map.step_allowed(unit,start,end) and
+                        footprint_segment_clear(start,end,unit.movement.footprint,self.map.cols,self.map.rows,terrain,building_cells))
+            unit.update(dt, self.map, can_enter, revalidate=revalidate)
             target=getattr(unit,'capture_target',None)
             if target is not None:
                 if target.health<=0 or target.owner.casefold()==unit.owner.casefold() or target not in self.buildings:

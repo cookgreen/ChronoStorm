@@ -26,7 +26,7 @@ class GameplayTests(unittest.TestCase):
         self.assertTrue(m.order((2,0),4,4))
         m.update(.25)
         self.assertEqual(m.x,.5)
-        m.update(.25,lambda a,b:b!=(1,0))
+        m.update(.25,lambda a,b:b!=(1,0),revalidate=lambda a,b:b!=(1,0))
         self.assertEqual(m.cell,(0,0))
         self.assertEqual(m.x,0)
         self.assertTrue(m.blocked)
@@ -48,6 +48,14 @@ class GameplayTests(unittest.TestCase):
         self.assertEqual(target.health,20)
         combat_step([unit],1,buildings=[target])
         self.assertEqual(target.health,0)
+
+    def test_conventional_tank_hits_building(self):
+        weapon=Weapon('Cannon',40,6,1,Warhead('AP'),Projectile('Shell'))
+        target=NS(owner='B',grid_x=3,grid_y=0,width_tiles=2,height_tiles=2,health=100,armor='steel')
+        unit=NS(owner='A',grid_x=0,grid_y=0,health=100,armor='heavy',weapons=[weapon],
+                cooldown=0.,attack_target=target,movement=NS(path=[]),fire_sequence=None,face_target=lambda t:None)
+        combat_step([unit],0,buildings=[target])
+        self.assertEqual(target.health,60)
 
     def test_vpl_exact_table_indices(self):
         data=struct.pack('<4I',16,31,32,0)+bytes(768)+b''.join(bytes((i+j)%256 for j in range(256)) for i in range(32))

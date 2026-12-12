@@ -31,13 +31,14 @@ class GridMovement:
         self.path = deque(([start] if moving_between else []) + route)
         return True
 
-    def update(self, dt, can_enter=None):
+    def update(self, dt, can_enter=None, *, revalidate=None):
         self.blocked = False
         if not isfinite(dt): return
         budget = max(0.0, dt) * self.speed
         while self.path and budget > 0:
             tx, ty = self.path[0]
-            if can_enter is not None and not can_enter(self.cell, (tx, ty)):
+            gate=can_enter if (self.x,self.y)==self.cell else revalidate
+            if gate is not None and not gate(self.cell, (tx, ty)):
                 # A newly occupied destination can invalidate even an in-flight edge.
                 # Retreat along the reserved edge rather than crossing the obstruction.
                 remaining=hypot(self.x-self.cell[0],self.y-self.cell[1])

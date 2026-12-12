@@ -141,11 +141,11 @@ class Unit:
                     self.facing = facing
             self.current_frame = self.ready_sequence.frame(self.facing, 0, len(self.shp.frames))
 
-    def update(self, dt, map_system, can_enter=None):
+    def update(self, dt, map_system, can_enter=None, *, revalidate=None):
         dt = finite_dt(dt)
         previous = (self.grid_x, self.grid_y)
         had_path = bool(self.movement.path)
-        self.movement.update(dt, can_enter)
+        self.movement.update(dt, can_enter, revalidate=revalidate)
         self.fire_time = max(0.0, self.fire_time-max(0,dt))
         moving = previous != (self.grid_x, self.grid_y)
         self.wait_time = self.wait_time + max(0, dt) if self.movement.path and self.movement.blocked else 0.0
