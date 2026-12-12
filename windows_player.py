@@ -45,6 +45,9 @@ def self_test():
     from game.menu import run_menu
     from tkinter import Tk
     import xml.etree.ElementTree as ET
+    from hashlib import sha256
+    assert sha256((ROOT / "crs-logo.webp").read_bytes()).hexdigest() == "f3aaed1afdb31333fd70e0d114763d26275976e4847ea397b89fdd605ff3dfc1"
+    assert (ROOT / "ChronoStorm.ico").is_file()
     assert (ROOT / "data" / "sidebar_sov.py").is_file()
     ET.parse(ROOT / "data" / "sidebar_sov.xml")
     pygame.display.init()

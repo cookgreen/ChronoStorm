@@ -2,11 +2,13 @@ name: ChronoStorm Windows Player Build
 on:
   workflow_dispatch:
   push:
-    branches: ['build/windows-player']
+    branches: ['main']
     paths:
-      - '.github/workflows/windows-player.yml'
-      - 'windows_player.py'
-      - 'build_windows.ps1'
+      - 'crs-logo.webp'
+      - 'data/**'
+      - 'config/**'
+      - 'parsers/**'
+      - 'main.py'
       - 'engine/**'
       - 'game/**'
       - 'tests/test_font_manager.py'
@@ -19,6 +21,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Legacy build branch dispatches also use the authoritative main sources.
+          ref: ${{ github.ref_name == 'build/windows-player' && 'main' || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -45,6 +50,6 @@ jobs:
       - name: Upload Windows player
         uses: actions/upload-artifact@v4
         with:
-          name: ChronoStorm-v0.1.1-alpha-Windows-x64
+          name: ChronoStorm-Windows-x64-${{ github.run_number }}
           path: dist/ChronoStorm/
           if-no-files-found: error
