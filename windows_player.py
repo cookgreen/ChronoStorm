@@ -78,6 +78,15 @@ def run():
     if sys.argv[1:2] == ['--audit-maps']:
         from tools.map_compatibility_audit import main as audit_maps
         raise SystemExit(audit_maps(sys.argv[2:]))
+    if sys.argv[1:2] == ['--voxel-lab']:
+        from tools.voxel_lab import main as lab
+        raise SystemExit(lab(sys.argv[2:]))
+    if sys.argv[1:2] == ['--voxel-compare']:
+        from tools.voxel_compare import main as compare
+        raise SystemExit(compare(sys.argv[2:]))
+    if sys.argv[1:2] == ['--voxel-calibrate']:
+        from tools.voxel_calibration import main as calibrate
+        raise SystemExit(calibrate(sys.argv[2:]))
     if not sys.argv[1:]:
         args = choose_args()
         if args is None:

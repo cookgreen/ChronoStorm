@@ -30,7 +30,7 @@ Copy-Item -LiteralPath $logo -Destination (Join-Path $out 'crs-logo.png')
 Copy-Item -LiteralPath $icon -Destination (Join-Path $out 'ChronoStorm.ico')
 if ((Get-FileHash -LiteralPath (Join-Path $out 'crs-logo.png') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedLogoHash) { throw 'Packaged logo integrity check failed' }
 @'
-ChronoStorm RB14 Alpha - Windows x64 portable player
+ChronoStorm RB14-V Alpha - Windows x64 portable player
 
 1. Extract the entire ZIP into a writable folder.
 2. Double-click ChronoStorm.exe. Keep the _internal and data folders next to it.
@@ -50,6 +50,9 @@ Asset-free: ChronoStorm.exe --demo-menu
 RB14 map audit: ChronoStorm.exe --audit-maps --assets "D:\Games\RA2"
 Targeted audit: ChronoStorm.exe --audit-maps --assets "D:\Games\RA2" --reference 0A0F110D --all-spawns
 Reports: logs/map-compatibility.json and logs/map-errors.jsonl
+Voxel lab: ChronoStorm.exe --voxel-lab --assets "D:\Games\RA2" --output voxel-lab --units HTNK MTNK APOC --view
+Pixel compare: ChronoStorm.exe --voxel-compare --help
+VPL calibration: ChronoStorm.exe --voxel-calibrate --help
 '@ | Set-Content -Encoding utf8 (Join-Path $out 'START-HERE.txt')
 # Keep a text marker so ZIP archives preserve the optional assets folder.
 'Place only your own legally acquired game archives here, or select the installation at startup.' | Set-Content -Encoding utf8 (Join-Path $out 'assets/mix/README.txt')
