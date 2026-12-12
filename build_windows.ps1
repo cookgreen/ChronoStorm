@@ -1,12 +1,12 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$logo = Join-Path $PSScriptRoot 'crs-logo.webp'
+$logo = Join-Path $PSScriptRoot 'crs-logo.png'
 $expectedLogoHash = 'f3aaed1afdb31333fd70e0d114763d26275976e4847ea397b89fdd605ff3dfc1'
-if (-not (Test-Path -LiteralPath $logo -PathType Leaf)) { throw 'Missing original crs-logo.webp. Upload the approved unchanged file to the repository root.' }
-if ((Get-FileHash -LiteralPath $logo -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedLogoHash) { throw 'Approved logo integrity check failed; do not modify or re-encode crs-logo.webp.' }
+if (-not (Test-Path -LiteralPath $logo -PathType Leaf)) { throw 'Missing original crs-logo.png. Upload the approved unchanged file to the repository root.' }
+if ((Get-FileHash -LiteralPath $logo -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedLogoHash) { throw 'Approved logo integrity check failed; do not modify or re-encode crs-logo.png.' }
 python -m pip install -r requirements.txt 'pyinstaller>=6.11,<7' 'Pillow>=10,<13'
 if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
-# Only the derived Windows icon is converted. The source WebP is never written.
+
 $iconDir = Join-Path $PSScriptRoot 'build/branding'
 New-Item -ItemType Directory -Force -Path $iconDir | Out-Null
 $icon = Join-Path $iconDir 'ChronoStorm.ico'
@@ -26,9 +26,9 @@ git ls-files -- data config campaigns | ForEach-Object {
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $out 'assets/mix') | Out-Null
 Copy-Item LICENSE, README.md -Destination $out
-Copy-Item -LiteralPath $logo -Destination (Join-Path $out 'crs-logo.webp')
+Copy-Item -LiteralPath $logo -Destination (Join-Path $out 'crs-logo.png')
 Copy-Item -LiteralPath $icon -Destination (Join-Path $out 'ChronoStorm.ico')
-if ((Get-FileHash -LiteralPath (Join-Path $out 'crs-logo.webp') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedLogoHash) { throw 'Packaged logo integrity check failed' }
+if ((Get-FileHash -LiteralPath (Join-Path $out 'crs-logo.png') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedLogoHash) { throw 'Packaged logo integrity check failed' }
 @'
 ChronoStorm RB14 Alpha - Windows x64 portable player
 
