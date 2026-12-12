@@ -47,6 +47,8 @@ class EngineCore:
             exc.add_note('ChronoStorm load stage: '+self.load_stage)
             try:
                 if hasattr(self,'assets'): self.assets.close()
+            except Exception as cleanup:
+                exc.add_note('Asset cleanup failed: '+str(cleanup))
             finally:
                 pygame.quit()
             raise

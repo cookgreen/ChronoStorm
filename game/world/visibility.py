@@ -44,7 +44,9 @@ class Visibility:
             x,y=floor(e.grid_x+.5),floor(e.grid_y+.5)
             height=getattr(world.map,'height_at',lambda x,y:0)(x,y)
             if hasattr(e,'movement') and hasattr(world.map,'unit_height'):
-                height=world.map.unit_height(e)
+                # Quantize to terrain levels, rather than invalidating the LOS cache
+                # on every subpixel step up a slope.
+                height=round(world.map.unit_height(e))
             return (x,y,max(1,min(20,getattr(e,'sight',radius))),bool(getattr(e,'detector',False)),round(height,2))
         sources=tuple(sorted(source(e) for e in world.units+world.buildings
                              if e.health>0 and e.owner.casefold()==self.owner))

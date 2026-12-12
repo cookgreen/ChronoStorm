@@ -22,6 +22,7 @@ class IsometricMap:
         self.static_blocked = set()
         self.heights = (0,)
         self._dim_tiles = {}
+        self._light_tiles = {}
         self._terrain_cache_key = None
         self._terrain_cache = None
         self._visible_cache_key = None
@@ -39,6 +40,7 @@ class IsometricMap:
         self.tiles = {data.normalize(x,y): tile for (x,y), tile in data.tiles.items()}
         self.atlas = atlas
         self._dim_tiles.clear()
+        self._light_tiles.clear()
         self._terrain_cache_key = None
         self._terrain_cache = None
         self._visible_cache_key = None
@@ -326,15 +328,20 @@ class IsometricMap:
         key=(surface.get_size(),self.offset_x,self.offset_y,fog_key,self.soft_shroud)
         if key!=self._terrain_cache_key:
             layer=pygame.Surface(surface.get_size(),pygame.SRCALPHA)
-            self._draw_terrain(layer,visibility)
+            lighting=None
             if self.soft_shroud and visibility is not None:
-                from game.world.shroud import feather_known
+                lighting=pygame.Surface(surface.get_size())
+                lighting.fill((72,72,72))
+            self._draw_terrain(layer,visibility,lighting)
+            if lighting is not None:
+                from game.world.shroud import feather_known, feather_visibility
+                feather_visibility(layer,lighting)
                 feather_known(layer)
             self._terrain_cache=layer
             self._terrain_cache_key=key
         surface.blit(self._terrain_cache,(0,0))
 
-    def _draw_terrain(self, surface, visibility=None):
+    def _draw_terrain(self, surface, visibility=None, lighting=None):
         viewport = surface.get_rect()
         cells=self._visible_cells(viewport)
         if visibility is not None:
@@ -355,7 +362,14 @@ class IsometricMap:
                 images = self.atlas.images(tile.index,tile.subtile)
                 if images:
                     base,extra,offset = images
-                    if dim:
+                    if lighting is not None:
+                        light_key=(tile.index,tile.subtile,dim)
+                        if light_key not in self._light_tiles:
+                            from game.world.shroud import light_sprite
+                            value=72 if dim else 255
+                            self._light_tiles[light_key]=(light_sprite(base,value),light_sprite(extra,value))
+                        light_base,light_extra=self._light_tiles[light_key]
+                    if dim and lighting is None:
                         key=(tile.index,tile.subtile)
                         if key not in self._dim_tiles:
                             def shade(image):
@@ -368,10 +382,12 @@ class IsometricMap:
                     rect = base.get_rect(center=(sx,sy))
                     if viewport.colliderect(rect):
                         surface.blit(base,rect)
+                        if lighting is not None: lighting.blit(light_base,rect)
                     if extra is not None:
                         r = extra.get_rect(topleft=(rect.x+offset[0],rect.y+offset[1]))
                         if viewport.colliderect(r):
                             surface.blit(extra,r)
+                            if lighting is not None: lighting.blit(light_extra,r)
                     continue
             elif self.tile_image:
                 surface.blit(self.tile_image,self.tile_image.get_rect(center=(sx,sy)))
@@ -382,5 +398,7 @@ class IsometricMap:
             if self.tiles is not None:
                 pygame.draw.polygon(surface,(75,50,80),points)
                 pygame.draw.polygon(surface,(135,95,145),points,1)
+                if lighting is not None:
+                    pygame.draw.polygon(lighting,(72,72,72) if dim else (255,255,255),points)
             else:
                 pygame.draw.polygon(surface,(0,35,0) if dim else (0,100,0),points,1)

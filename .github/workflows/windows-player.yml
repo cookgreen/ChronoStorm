@@ -53,9 +53,11 @@ jobs:
           $env:SDL_AUDIODRIVER = 'dummy'
           & ./dist/ChronoStorm/ChronoStorm.exe --self-test
           if ($LASTEXITCODE -ne 0) { throw "Frozen smoke test failed: $LASTEXITCODE" }
+          & ./dist/ChronoStorm/ChronoStorm.exe --audit-maps --help
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen audit CLI failed' }
       - name: Upload Windows player
         uses: actions/upload-artifact@v4
         with:
-          name: ChronoStorm-Windows-x64-${{ github.run_number }}
+          name: ChronoStorm-RB14-Windows-x64-${{ github.run_number }}
           path: dist/ChronoStorm/
           if-no-files-found: error

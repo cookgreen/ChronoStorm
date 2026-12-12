@@ -35,7 +35,7 @@ def audit_entry(entry, assets, edition, root, steps=10, all_spawns=False):
         assign_starts(starts,StockSetup(),cap)
         row['valid_starts']=starts
         row['stages']['waypoints']='PASS'
-        cases=[(f,s) for f in ('Allied','Soviet') for s in sorted(starts)] if all_spawns else [('Soviet',None)]
+        cases=[(f,s) for f in ('Allied','Soviet') for s in (sorted(starts) if all_spawns else [None])]
         for faction,spawn in cases:
             phase='initialize'
             engine=None
@@ -50,12 +50,16 @@ def audit_entry(entry, assets, edition, root, steps=10, all_spawns=False):
                 m=world.map
                 bridge_checks=[]
                 for span in m.bridges.spans:
+                    # Force the route to use the span, not an unrelated detour.
+                    cells=set(span.entrances)|set(span.cells)
                     route=find_path(span.entrances[0],span.entrances[1],m.cols,m.rows,
-                                    m._bridge_ground_blocked,can_step=m.bridges.allows)
+                                    m._bridge_ground_blocked,diagonal=False,
+                                    can_step=lambda a,b:a in cells and b in cells and m.bridges.allows(a,b))
                     bridge_checks.append(dict(kind=span.kind,entrances=span.entrances,reachable=route is not None))
                     if route is None: raise ValueError('Validated bridge span has no path')
                 case['bridges']=bridge_checks
                 case['unresolved_bridge_cells']=len(m.bridges.unresolved)
+                case['unresolved_bridge_coordinates']=sorted(m.bridges.unresolved)
                 # Validate each starting unit's terrain component; no assumption that
                 # all bases must be joined by land (island maps can be legitimate).
                 for u in world.units:

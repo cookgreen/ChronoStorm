@@ -30,7 +30,7 @@ Copy-Item -LiteralPath $logo -Destination (Join-Path $out 'crs-logo.webp')
 Copy-Item -LiteralPath $icon -Destination (Join-Path $out 'ChronoStorm.ico')
 if ((Get-FileHash -LiteralPath (Join-Path $out 'crs-logo.webp') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedLogoHash) { throw 'Packaged logo integrity check failed' }
 @'
-ChronoStorm v0.1.1 Alpha - Windows x64 portable player
+ChronoStorm RB14 Alpha - Windows x64 portable player
 
 1. Extract the entire ZIP into a writable folder.
 2. Double-click ChronoStorm.exe. Keep the _internal and data folders next to it.
@@ -47,6 +47,9 @@ If startup fails, check the console and ChronoStorm-error.log if present.
 
 Advanced: ChronoStorm.exe --menu --assets "D:\Games\RA2" --edition ra2
 Asset-free: ChronoStorm.exe --demo-menu
+RB14 map audit: ChronoStorm.exe --audit-maps --assets "D:\Games\RA2"
+Targeted audit: ChronoStorm.exe --audit-maps --assets "D:\Games\RA2" --reference 0A0F110D --all-spawns
+Reports: logs/map-compatibility.json and logs/map-errors.jsonl
 '@ | Set-Content -Encoding utf8 (Join-Path $out 'START-HERE.txt')
 # Keep a text marker so ZIP archives preserve the optional assets folder.
 'Place only your own legally acquired game archives here, or select the installation at startup.' | Set-Content -Encoding utf8 (Join-Path $out 'assets/mix/README.txt')
