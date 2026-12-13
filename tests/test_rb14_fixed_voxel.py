@@ -40,7 +40,7 @@ class FixedVoxelTests(unittest.TestCase):
             (53,(2000,1,1999),False,False,'d7f2aaf7ebf4fbaa61aa75795ea37f086d73437968c18e325c3ac16fd01d189a'),
             (53,(1000,1000,1000),True,False,'befa861bf569f3f6dbd1abecc9d97ea8c20b4688990201f53f9d40a9c581e449'),
             (53,(992,768,512),True,False,'2c3c3d0cd270de4d2d9db83bdb13d06a1ca25778070618e186c44fba5033ec60'),
-            (1,(1000,1000,1000),True,False,'731e3441c59bc4e653b7836aaf94d1b79078f7c8643378100083db18ff3361'),
+            (1,(1000,1000,1000),True,False,'731e3441c59bc4e653b7836aaf94d1b79078f7c8643378100083db18fdff3361'),
             (1,(1000,1000,1000),False,True,'43941343846cd5916b20218a5f3d58d1de809e221d5258835fe260752d02ed43'),
             (53,(1000,1000,1000),False,True,'5bd1944f57545ed275681d8c7805604ae0b982552c452cfd596faf997afd11ff')]
         for n,rgb,house,plain,expected in cases:
