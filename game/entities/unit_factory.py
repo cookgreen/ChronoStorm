@@ -68,7 +68,7 @@ class UnitFactory:
                     voxel_palette=remap_palette(voxel_palette,base,first,last,saturation=self.lighting.remap_saturation)
                 self.sprites[key+'.vxl'+suffix] = sprite_from_voxel(vxl,hva,voxel_palette,
                     turret=part('tur') if layered else None,
-                    barrel=part('barl') if layered else None,turret_offset=spec.turret_offset,vpl=self.vpl,lighting=self.lighting)
+                    barrel=part('barl') if layered else None,turret_offset=spec.turret_offset,vpl=self.vpl,lighting=self.lighting,shadow_index=getattr(spec,'shadow_index',0))
             u=Unit(self.sprites[key+'.vxl'+suffix],x,y,speed=max(.1,spec.speed/2),unit_type=spec)
             u.owner_art=lambda name:self.create(identifier,x,y,name).shp
             return u

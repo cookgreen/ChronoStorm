@@ -12,6 +12,8 @@ from parsers.voxel_pose import (MODEL_PIXELS, steps, limb_matrix, transform, nor
     direction, rotation, rotate2, attachment_offset, LEPTON_TO_MODEL)
 import pygame
 from engine.rendering.voxel_raster import project_solid, SolidCell, GroundShadow, shadow_columns
+from engine.rendering.fixed_voxel import FixedCell, wins, shadow_column_points, screen_stencil
+from engine.rendering.native_palette import combined_palette
 from parsers.voxel import Vxl,Hva
 from parsers.voxel_normals import indexed_normal
 from engine.rendering.voxel_lighting import VoxelLighting, transformed_normal
@@ -97,7 +99,7 @@ class VoxelSprite:
     """Stable world-sized canvas and shared body/turret/barrel depth buffer."""
     CACHE_BYTES=8*1024*1024
 
-    def __init__(self, vxl, hva, palette=None, turret=None, barrel=None, turret_offset=0, vpl=None, lighting=None):
+    def __init__(self, vxl, hva, palette=None, turret=None, barrel=None, turret_offset=0, vpl=None, lighting=None, shadow_index=0):
         self.parts=[]
         for role,pair in [('body',(vxl,hva)),('turret',turret),('barrel',barrel)]:
             if pair is None: continue
@@ -111,6 +113,7 @@ class VoxelSprite:
         self.vpl=vpl
         self.lighting=lighting or VoxelLighting()
         self.turret_offset=turret_offset
+        self.shadow_index=shadow_index
         self.cache=OrderedDict()
         self.frame_count=max((motion.frames for _,_,motion,_ in self.parts if motion),default=1)
         # Individual motion lengths are independent; do not wrap all parts
@@ -140,7 +143,7 @@ class VoxelSprite:
 
     def image(self, frame, hull, turret, elevation=0, *, factors=(256,256,256), shadow_enabled=True, raster=None):
         raster=raster if raster is not None else getattr(self.lighting,'raster','splat')
-        if raster not in ('splat','solid'): raise ValueError('Unknown voxel raster')
+        if raster not in ('splat','solid','fixed'): raise ValueError('Unknown voxel raster')
         frame=int(frame)
         hull=int(hull)%32;turret=int(turret)%32
         elevation=max(-2,min(2,int(elevation)))
@@ -149,19 +152,21 @@ class VoxelSprite:
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
-        palette=(rgb565_palette(self.palette,factors) if self.lighting.rgb565 else
+        palette=(combined_palette(tuple(tuple(c[:3]) for c in self.palette),factors) if self.lighting.native565 else
+                 rgb565_palette(self.palette,factors) if self.lighting.rgb565 else
                  lit_palette(self.palette,factors) if factors!=(256,256,256) else self.palette)
         width,height=self.canvas_size
         ox,oy=self.ground_anchor
         out=pygame.Surface(self.canvas_size,pygame.SRCALPHA)
         depth=[float('-inf')]*(width*height)
         shadow=pygame.Surface(self.canvas_size,pygame.SRCALPHA)
+        priorities=[-1]*(width*height) if raster=='fixed' else None
         for role,model,motion,limbs in self.parts:
             ca,sa=rotation(hull if role=='body' else turret)
             offset=attachment_offset(self.turret_offset,hull) if role!='body' else (0,0)
             pitch=elevation*pi/24 if role=='barrel' else 0.
             cp,sp=cos(pitch),sin(pitch)
-            for limb,points in limbs:
+            for limb_index,(limb,points) in enumerate(limbs):
                 m=limb_matrix(limb,motion,frame)
                 nm=normal_transform(m)
                 pivot=transform(m,(limb.minimum[0],(limb.minimum[1]+limb.maximum[1])/2,
@@ -180,7 +185,14 @@ class VoxelSprite:
                     ext[1]+=abs(y*.5-z)*self.scale
                 sw,sh=(max(1,min(8,ceil(v))) for v in ext)
                 solid=SolidCell(tuple(project_solid(*v) for v in axes)) if raster=='solid' else None
+                fixed=FixedCell(tuple(project_solid(*v) for v in axes)) if raster=='fixed' else None
                 ground=GroundShadow(shadow_columns(axes)) if solid and shadow_enabled else None
+                if fixed and shadow_enabled and role=='body' and limb_index==self.shadow_index:
+                    for point in shadow_column_points(limb):
+                        X,Y,Z=transform(m,point)
+                        X,Y=rotate2(X,Y,ca,sa)
+                        for xx,yy in screen_stencil(ox+(X+Z*.65)*self.scale,oy+(Y+Z*.35)*.5*self.scale,width,height):
+                            shadow.set_at((xx,yy),(0,0,0,128))
                 shades={}
                 normals={}
                 for x,y,z,color,n in points:
@@ -197,7 +209,7 @@ class VoxelSprite:
                     if ground:
                         for xx,yy in ground.samples(ox+(X+Z*.65)*self.scale,oy+(Y+Z*.35)*.5*self.scale,width,height):
                             shadow.set_at((xx,yy),(0,0,0,100))
-                    elif shadow_enabled: pygame.draw.rect(shadow,(0,0,0,100),(sx-sw//2,sy-sh//2,sw,sh))
+                    elif shadow_enabled and not fixed: pygame.draw.rect(shadow,(0,0,0,100),(sx-sw//2,sy-sh//2,sw,sh))
                     shade_key=(color,n)
                     rgb=shades.get(shade_key)
                     if rgb is None:
@@ -212,6 +224,15 @@ class VoxelSprite:
                         else:
                             rgb=lit_rgb(palette[color],normals[n])
                         shades[shade_key]=rgb
+                    if fixed:
+                        px0,py0,d0=project_solid(X,Y,Z)
+                        for xx,yy,front,priority in fixed.samples(ox+px0*self.scale,oy+py0*self.scale,d0*self.scale,width,height):
+                            i=yy*width+xx
+                            if wins(priority,front,priorities[i],depth[i]):
+                                priorities[i]=priority
+                                depth[i]=front
+                                out.set_at((xx,yy),rgb)
+                        continue
                     if solid:
                         px0,py0,d0=project_solid(X,Y,Z)
                         for xx,yy,front in solid.samples(ox+px0*self.scale,oy+py0*self.scale,d0*self.scale,width,height):
@@ -232,5 +253,5 @@ class VoxelSprite:
         return shadow
 
 
-def sprite_from_voxel(vxl,hva,palette=None,*,turret=None,barrel=None,turret_offset=0,vpl=None,lighting=None):
-    return VoxelSprite(vxl,hva,palette,turret,barrel,turret_offset,vpl,lighting)
+def sprite_from_voxel(vxl,hva,palette=None,*,turret=None,barrel=None,turret_offset=0,vpl=None,lighting=None,shadow_index=0):
+    return VoxelSprite(vxl,hva,palette,turret,barrel,turret_offset,vpl,lighting,shadow_index)

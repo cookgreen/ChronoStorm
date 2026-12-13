@@ -56,6 +56,7 @@ class EntityType:
     turret_offset: int = 0
     building_art: BuildingArtMetadata | None = None
     mobile_art: MobileMetadata | None = None
+    shadow_index: int = 0
 
 
 class TypeRegistry:
@@ -99,7 +100,8 @@ class TypeRegistry:
                     r.get('cloakable','no').casefold()=='yes',
                     r.get('sensors','no').casefold()=='yes',
                     r.get('turret','no').casefold()=='yes',integer(a,'turretoffset',0), building_art,
-                    MobileMetadata.from_ini(category,r,a,seq) if category in ('infantry','vehicle') else None)
+                    MobileMetadata.from_ini(category,r,a,seq) if category in ('infantry','vehicle') else None,
+                    -1 if a.get('noshadow','no').casefold()=='yes' else integer(a,'shadowindex',0))
                 self.types[identifier.casefold()] = entry
 
     def get(self, identifier):

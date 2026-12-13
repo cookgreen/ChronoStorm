@@ -23,7 +23,8 @@ def main(argv=None):
     p.add_argument('--ambient',type=float,default=1.);p.add_argument('--tint',nargs=3,type=float,default=(1.,1.,1.))
     p.add_argument('--extra-light',type=float,help='Override category ambient addition; default Rules.ini')
     p.add_argument('--view-vector',nargs=3,type=float)
-    p.add_argument('--raster',choices=('splat','solid'),default='splat')
+    p.add_argument('--raster',choices=('splat','solid','fixed'),default='splat')
+    p.add_argument('--native565',action='store_true',help='Observed YR palette arithmetic with provisional scene adapter')
     p.add_argument('--rgb565',action='store_true',help='Experimental 16-bit display quantization')
     p.add_argument('--terrain-background',action='store_true',help='Use real flat TMP terrain in the preview atlas')
     p.add_argument('--no-shadow',action='store_true');p.add_argument('--view',action='store_true',help='Open local atlas viewer')
@@ -50,7 +51,7 @@ def main(argv=None):
         reg=TypeRegistry.load(assets,loose_dir=a.assets,rules_name=rules,art_name=art)
         raw=assets.get_file('unit'+a.theater+'.pal')
         if not raw: raise FileNotFoundError('Theater unit palette')
-        light=VoxelLighting(a.mode,tuple(a.light or (LEGACY_VECTOR if a.mode=='legacy' else RETAIL_CANDIDATE)),tuple(a.view_vector or ((0.,-.447214,.894427) if a.mode=='legacy' else (0.,0.,1.))),specular=a.specular,rgb565=a.rgb565,raster=a.raster)
+        light=VoxelLighting(a.mode,tuple(a.light or (LEGACY_VECTOR if a.mode=='legacy' else RETAIL_CANDIDATE)),tuple(a.view_vector or ((0.,-.447214,.894427) if a.mode=='legacy' else (0.,0.,1.))),specular=a.specular,rgb565=a.rgb565,raster=a.raster,native565=a.native565)
         factory=UnitFactory(reg,assets,PalParser(raw).colors,light)
         if a.hsv: factory.house_colors[a.owner.casefold()]=hsv_color(a.hsv)
         extra=tuple(a.extra_light if a.extra_light is not None else reg.rules.get_float('AudioVisual',k,0.) for k in ('ExtraUnitLight','ExtraInfantryLight','ExtraAircraftLight'))
@@ -86,7 +87,7 @@ def main(argv=None):
                 vplraw=assets.get_file('voxels.vpl');vpl=Vpl(vplraw) if vplraw else None
                 lo,hi=(vpl.first_remap,vpl.last_remap) if vpl else (16,31)
                 pal=remap_palette(factory.palette,factory.house_colors.get(a.owner.casefold(),owner_color(a.owner)),lo,hi,saturation=light.remap_saturation)
-                s=sprite_from_voxel(vxl,hva,pal,vpl=vpl,lighting=light)
+                s=sprite_from_voxel(vxl,hva,pal,vpl=vpl,lighting=light,shadow_index=spec.shadow_index)
             else: s=factory.create(identifier,0,0,a.owner).shp
             for i,h in enumerate(a.headings):
                 turret=h if a.turret is None else a.turret
