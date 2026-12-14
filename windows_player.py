@@ -78,6 +78,9 @@ def run():
     if sys.argv[1:2] == ['--audit-maps']:
         from tools.map_compatibility_audit import main as audit_maps
         raise SystemExit(audit_maps(sys.argv[2:]))
+    if sys.argv[1:2] == ['--ordered-runtime-audit']:
+        from tools.ordered_runtime_audit import main as runtime_audit
+        raise SystemExit(runtime_audit(sys.argv[2:]))
     if sys.argv[1:2] == ['--ordered-voxel-preview']:
         from tools.ordered_voxel_preview import main as ordered_preview
         raise SystemExit(ordered_preview(sys.argv[2:]))
