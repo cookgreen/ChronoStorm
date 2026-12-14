@@ -72,7 +72,7 @@ class Vxl:
                     n=body[p];p+=1
                     if z+n>d or p+2*n>=limit or body[p+2*n]!=n:
                         raise ValueError('Invalid span run')
-                    if n==0: raise ValueError('Empty run')
+                    # Empty runs consume three bytes and are bounded by the column end.
                     total+=n
                     if total>1_000_000: raise ValueError('Voxel limit exceeded')
                     for k in range(n):

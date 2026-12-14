@@ -1,0 +1,28 @@
+name: Native voxel observation replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'engine/rendering/ordered_voxel.py'
+      - 'engine/rendering/native_camera.py'
+      - 'engine/rendering/native_remap.py'
+      - 'parsers/voxel_rle.py'
+      - 'tools/native_voxel_audit.py'
+      - '.github/workflows/native-voxel-oracle.yml'
+permissions:
+  contents: read
+jobs:
+  observation-replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m tools.native_voxel_audit --fetch --observations .oracle --output native-voxel-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-voxel-observations
+          path: native-voxel-report.json

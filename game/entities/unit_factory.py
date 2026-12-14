@@ -15,6 +15,7 @@ class UnitFactory:
         self.vpl = None
         self._vpl_checked = False
         self.house_colors={}
+        self.house_hsv={}
         from engine.rendering.voxel_lighting import VoxelLighting
         self.lighting=lighting or (VoxelLighting.from_rules(registry.rules) if hasattr(registry,'rules') else VoxelLighting())
 
@@ -65,7 +66,17 @@ class UnitFactory:
                         base=owner_color(owner)
                         if hasattr(self.registry,'rules'): base=house_rgb(self.registry.rules,owner,base)
                     first,last=(self.vpl.first_remap,self.vpl.last_remap) if self.vpl else (16,31)
-                    voxel_palette=remap_palette(voxel_palette,base,first,last,saturation=self.lighting.remap_saturation)
+                    if self.lighting.native_remap and (first,last)==(16,31):
+                        from engine.rendering.native_remap import apply,parse_hsv,from_rgb
+                        hsv=self.house_hsv.get(owner.casefold())
+                        if hsv is None and owner.casefold() not in self.house_colors and hasattr(self.registry,'rules'):
+                            name=self.registry.rules.get_string(owner,'Color','')
+                            raw=self.registry.rules.get_string('Colors',name,'') if name else ''
+                            if raw: hsv=parse_hsv(raw)
+                        if hsv is None and base is not None: hsv=from_rgb(base)
+                        voxel_palette=apply(voxel_palette,hsv,first,last)
+                    else:
+                        voxel_palette=remap_palette(voxel_palette,base,first,last,saturation=self.lighting.remap_saturation)
                 self.sprites[key+'.vxl'+suffix] = sprite_from_voxel(vxl,hva,voxel_palette,
                     turret=part('tur') if layered else None,
                     barrel=part('barl') if layered else None,turret_offset=spec.turret_offset,vpl=self.vpl,lighting=self.lighting,shadow_index=getattr(spec,'shadow_index',0))

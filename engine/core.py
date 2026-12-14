@@ -135,7 +135,11 @@ class EngineCore:
             for placement in self.map_data.placements:
                 name=self.map_data.ini.get_string(placement.owner,'Color')
                 raw_color=self.type_registry.rules.get_string('Colors',name,'') if name else ''
-                if raw_color: self.unit_factory.house_colors[placement.owner.casefold()]=hsv_color(raw_color)
+                if raw_color:
+                    self.unit_factory.house_colors[placement.owner.casefold()]=hsv_color(raw_color)
+                    if self.unit_factory.lighting.native_remap:
+                        from engine.rendering.native_remap import parse_hsv
+                        self.unit_factory.house_hsv[placement.owner.casefold()]=parse_hsv(raw_color)
         world.map.soft_shroud=True
         world.debug_markers=False
         self.game_world=world

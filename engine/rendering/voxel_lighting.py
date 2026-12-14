@@ -44,6 +44,7 @@ class VoxelLighting:
     rgb565: bool=False
     raster: str='splat'
     native565: bool=False
+    native_remap: bool=False
     def __post_init__(self):
         if self.raster not in ('splat','solid','fixed'): raise ValueError('Unknown raster mode')
         if self.mode not in ('legacy','retail','corrected','custom','reference'): raise ValueError('Unknown lighting mode')
@@ -66,7 +67,8 @@ class VoxelLighting:
         return cls(mode,vec,(0.,0.,1.) if mode!='legacy' else (0.,-.447214,.894427),
                    rgb565=rules.get_bool('AudioVisual','ChronoStormRGB565',False),
                    raster=rules.get_string('AudioVisual','ChronoStormVoxelRaster','splat').casefold(),
-                   native565=rules.get_bool('AudioVisual','ChronoStormNative565',False))
+                   native565=rules.get_bool('AudioVisual','ChronoStormNative565',False),
+                   native_remap=rules.get_bool('AudioVisual','ChronoStormNativeRemap',False))
     @property
     def remap_saturation(self):
         return .65 if self.mode=='reference' else 1.

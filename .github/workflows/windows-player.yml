@@ -55,6 +55,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Solid raster regression tests failed' }
           python -m unittest discover -s tests -p test_rb14_fixed_voxel.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Fixed voxel regression tests failed' }
+          python -m unittest discover -s tests -p test_rb14_ordered_voxel.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Ordered voxel regression tests failed' }
       - name: Build portable player
         shell: pwsh
         run: ./build_windows.ps1
@@ -67,7 +69,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Frozen smoke test failed: $LASTEXITCODE" }
           & ./dist/ChronoStorm/ChronoStorm.exe --audit-maps --help
           if ($LASTEXITCODE -ne 0) { throw 'Frozen audit CLI failed' }
-          foreach ($flag in @('--voxel-lab','--voxel-compare','--voxel-calibrate','--visual-baseline')) {
+          foreach ($flag in @('--voxel-lab','--voxel-compare','--voxel-calibrate','--visual-baseline','--native-voxel-audit')) {
             & ./dist/ChronoStorm/ChronoStorm.exe $flag --help
             if ($LASTEXITCODE -ne 0) { throw "Frozen voxel CLI failed: $flag" }
           }

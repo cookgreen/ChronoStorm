@@ -24,6 +24,8 @@ def main(argv=None):
     p.add_argument('--extra-light',type=float,help='Override category ambient addition; default Rules.ini')
     p.add_argument('--view-vector',nargs=3,type=float)
     p.add_argument('--raster',choices=('splat','solid','fixed'),default='splat')
+    p.add_argument('--native-remap',action='store_true',help='Measured YR house color ramp; explicit HSV recommended')
+    p.add_argument('--native-size',action='store_true',help='Preview models at original pixel size')
     p.add_argument('--native565',action='store_true',help='Observed YR palette arithmetic with provisional scene adapter')
     p.add_argument('--rgb565',action='store_true',help='Experimental 16-bit display quantization')
     p.add_argument('--terrain-background',action='store_true',help='Use real flat TMP terrain in the preview atlas')
@@ -51,9 +53,13 @@ def main(argv=None):
         reg=TypeRegistry.load(assets,loose_dir=a.assets,rules_name=rules,art_name=art)
         raw=assets.get_file('unit'+a.theater+'.pal')
         if not raw: raise FileNotFoundError('Theater unit palette')
-        light=VoxelLighting(a.mode,tuple(a.light or (LEGACY_VECTOR if a.mode=='legacy' else RETAIL_CANDIDATE)),tuple(a.view_vector or ((0.,-.447214,.894427) if a.mode=='legacy' else (0.,0.,1.))),specular=a.specular,rgb565=a.rgb565,raster=a.raster,native565=a.native565)
+        light=VoxelLighting(a.mode,tuple(a.light or (LEGACY_VECTOR if a.mode=='legacy' else RETAIL_CANDIDATE)),tuple(a.view_vector or ((0.,-.447214,.894427) if a.mode=='legacy' else (0.,0.,1.))),specular=a.specular,rgb565=a.rgb565,raster=a.raster,native565=a.native565,native_remap=a.native_remap)
         factory=UnitFactory(reg,assets,PalParser(raw).colors,light)
-        if a.hsv: factory.house_colors[a.owner.casefold()]=hsv_color(a.hsv)
+        if a.hsv:
+            factory.house_colors[a.owner.casefold()]=hsv_color(a.hsv)
+            if a.native_remap:
+                from engine.rendering.native_remap import parse_hsv
+                factory.house_hsv[a.owner.casefold()]=parse_hsv(a.hsv)
         extra=tuple(a.extra_light if a.extra_light is not None else reg.rules.get_float('AudioVisual',k,0.) for k in ('ExtraUnitLight','ExtraInfantryLight','ExtraAircraftLight'))
         environment=MapLighting(ambient=a.ambient,tint=tuple(a.tint),unit_lights=extra)
         rows=[];cell=176
@@ -87,6 +93,10 @@ def main(argv=None):
                 vplraw=assets.get_file('voxels.vpl');vpl=Vpl(vplraw) if vplraw else None
                 lo,hi=(vpl.first_remap,vpl.last_remap) if vpl else (16,31)
                 pal=remap_palette(factory.palette,factory.house_colors.get(a.owner.casefold(),owner_color(a.owner)),lo,hi,saturation=light.remap_saturation)
+                if a.native_remap and (lo,hi)==(16,31):
+                    from engine.rendering.native_remap import apply,from_rgb
+                    base=factory.house_colors.get(a.owner.casefold(),owner_color(a.owner))
+                    pal=apply(factory.palette,factory.house_hsv.get(a.owner.casefold()) or (from_rgb(base) if base is not None else None),lo,hi)
                 s=sprite_from_voxel(vxl,hva,pal,vpl=vpl,lighting=light,shadow_index=spec.shadow_index)
             else: s=factory.create(identifier,0,0,a.owner).shp
             for i,h in enumerate(a.headings):
@@ -100,8 +110,13 @@ def main(argv=None):
                 stem=f'{identifier}_h{h:02d}_t{turret:02d}_f{a.frame}_e{a.elevation}'
                 pygame.image.save(image,str(out/(stem+'.png')))
                 pygame.image.save(body,str(out/(stem+'_body.png')))
-                preview=image.copy();preview=pygame.transform.scale(preview,(image.get_width()*2,image.get_height()*2))
-                if max(preview.get_size())>cell-22:
+                preview=image.copy()
+                if a.native_size:
+                    # Crop transparent margins only; preserve the original pixel size.
+                    preview=preview.subsurface(preview.get_bounding_rect(min_alpha=1)).copy()
+                    if max(preview.get_size())>cell-22: raise ValueError('Native-size pose exceeds atlas cell')
+                else: preview=pygame.transform.scale(preview,(image.get_width()*2,image.get_height()*2))
+                if not a.native_size and max(preview.get_size())>cell-22:
                     ratio=(cell-22)/max(preview.get_size())
                     preview=pygame.transform.scale(preview,(max(1,int(preview.get_width()*ratio)),max(1,int(preview.get_height()*ratio))))
                 sheet.blit(preview,preview.get_rect(center=(i*cell+cell//2,j*cell+cell//2)))
@@ -117,7 +132,7 @@ def main(argv=None):
         vplraw=assets.get_file('voxels.vpl')
         manifest=dict(edition=a.edition,theater=a.theater,owner=a.owner,hsv=a.hsv,lighting=asdict(light),ambient=a.ambient,tint=a.tint,unit_lights=extra,
                       palette_sha256=sha256(raw).hexdigest(),vpl_sha256=sha256(vplraw).hexdigest() if vplraw else None,
-                      verified_native=False,background_tile=background_tile,poses=rows)
+                      verified_native=False,background_tile=background_tile,native_size=a.native_size,poses=rows)
         (out/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf8')
         if a.view:
             screen=pygame.display.set_mode((min(sheet.get_width(),1200),min(sheet.get_height(),800)),pygame.RESIZABLE)
