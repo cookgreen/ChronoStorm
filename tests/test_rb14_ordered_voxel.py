@@ -36,8 +36,8 @@ class OrderedVoxelTests(unittest.TestCase):
     def test_observed_camera(self):
         self.assertEqual(len(DRAW_BITS),32)
         m=draw_matrix(0)
-        self.assertAlmostEqual(m[0],.7071,places=3)
-        self.assertAlmostEqual(m[6],.866,places=3)
+        self.assertEqual(struct.unpack('<I',struct.pack('<f',m[0]))[0],1060421071)
+        self.assertEqual(struct.unpack('<I',struct.pack('<f',m[6]))[0],1063103350)
         with self.assertRaises(ValueError): draw_matrix(32)
 
 if __name__=='__main__': unittest.main()

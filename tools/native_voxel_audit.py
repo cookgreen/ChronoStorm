@@ -8,11 +8,14 @@ from engine.rendering.native_remap import byte_rgb,ramp
 REF='c4c5afc072077ea4c589170a1396a03d10c58df1'
 BASE='https://raw.githubusercontent.com/YuriPlanet/vera20k/'+REF+'/'
 SOURCES={
-    'raster':('tools/voxel_oracle/raster_fixtures.json','eba18871b8ecbf953333d123d647c90a5a82152dd37d8439a3cf47e9dcf56285'),
-    'camera':('tools/voxel_oracle/lighting.json','0b408730dfd483265613b7c1bdf040617b8391ddbd7a4f4b92342792e8f208be'),
-    'hsv':('tools/color_oracle/hsv_to_rgb.json','e22f9f5f3b208f7c3a1c0878a78be461487b3ce755aabf6b2002cf44f448d624'),
-    'ramp':('tools/procedural_drawing_oracle/house_color.json','e1865c3ef4f5c2ca430b4d0e806e5ef1d68d67a94e28c7f42d971628f115b080'),
+    'raster':('tools/voxel_oracle/raster_fixtures.json','22565b9f9e70ae433c435a2f1eaf912052b8b8da'),
+    'camera':('tools/voxel_oracle/lighting.json','b562319736c7f0630bfb9958340cfa3325765ebf'),
+    'hsv':('tools/color_oracle/hsv_to_rgb.json','7d6fddb56344705f02f31d87448d7a65bb676f89'),
+    'ramp':('tools/procedural_drawing_oracle/house_color.json','6f0118142e65617530fe236ebd003547f4fcb635'),
 }
+
+def git_blob_sha(raw):
+    return hashlib.sha1(b'blob '+str(len(raw)).encode('ascii')+b'\0'+raw).hexdigest()
 
 def load_observations(folder,fetch=False):
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
@@ -22,10 +25,10 @@ def load_observations(folder,fetch=False):
         if fetch and not path.exists():
             from urllib.request import urlopen
             with urlopen(BASE+relative,timeout=45) as response: raw=response.read(2_000_000)
-            if hashlib.sha256(raw).hexdigest()!=digest: raise ValueError('Observation digest mismatch: '+key)
+            if git_blob_sha(raw)!=digest: raise ValueError('Observation digest mismatch: '+key)
             path.write_bytes(raw)
         raw=path.read_bytes()
-        if hashlib.sha256(raw).hexdigest()!=digest: raise ValueError('Observation digest mismatch: '+key)
+        if git_blob_sha(raw)!=digest: raise ValueError('Observation digest mismatch: '+key)
         result[key]=json.loads(raw)
     return result
 
