@@ -6,7 +6,6 @@ from statistics import median
 import pygame
 from engine.asset_manager import AssetManager
 from engine.resource_layout import mount_install
-from engine.rendering.voxel_lighting import VoxelLighting,RETAIL_CANDIDATE
 from engine.rendering.native_remap import apply,parse_hsv
 from engine.rendering.map_lighting import MapLighting
 from game.entities.type_registry import TypeRegistry
@@ -32,10 +31,12 @@ def main(argv=None):
         reg=TypeRegistry.load(assets,loose_dir=a.assets,rules_name='rulesmd.ini' if a.edition=='yr' else 'rules.ini',art_name='artmd.ini' if a.edition=='yr' else 'art.ini')
         pal=PalParser(assets.get_file('unittem.pal')).colors
         vpl=Vpl(assets.get_file('voxels.vpl'))
-        light=VoxelLighting('retail',RETAIL_CANDIDATE,(0.,0.,1.),raster='ordered',native_remap=True)
-        factory=UnitFactory(reg,assets,pal,light)
+        # Use the same settings as gameplay; do not silently force the new renderer.
+        factory=UnitFactory(reg,assets,pal)
+        light=factory.lighting
+        if light.raster!='ordered' or not light.native_remap:
+            raise ValueError('Default ordered/native-remap configuration not active')
         hsv=parse_hsv(reg.rules.get_string('Colors','DarkBlue','153,214,212'))
-        factory.house_hsv['allied']=hsv
         extra=tuple(reg.rules.get_float('AudioVisual',k,0.) for k in ('ExtraUnitLight','ExtraInfantryLight','ExtraAircraftLight'))
         environment=MapLighting(ambient=.8,level=.05,tint=(1.,.9,1.),unit_lights=extra)
         units=[reg.get(x) for x in a.units] if a.units else [s for s in reg.types.values() if s.voxel and s.category in ('vehicle','aircraft')]
@@ -74,7 +75,7 @@ def main(argv=None):
         summary={k:sum(r[k] for r in results) for k in ('poses','empty','clipped','changed_geometry_on_relight','fallbacks','indexed_hits','indexed_misses')}
         passed=bool(results) and not errors and not any(summary[k] for k in ('empty','clipped','changed_geometry_on_relight','fallbacks'))
         report=dict(scope='Actual game sprite pipeline with installed assets, headless; not full battle or aircraft gameplay',edition=a.edition,
-                    units=len(results),summary=summary,errors=errors,median_initial_request_ms=median(times) if times else None,
+                    raster=light.raster,native_remap=light.native_remap,units=len(results),summary=summary,errors=errors,median_initial_request_ms=median(times) if times else None,
                     median_repeat_ms=median(hits) if hits else None,seconds=perf_counter()-start,passed=passed,rows=results)
         (out/'ordered-runtime-report.json').write_text(json.dumps(report,indent=2),encoding='utf8')
         print(json.dumps({k:v for k,v in report.items() if k!='rows'},indent=2))

@@ -52,18 +52,19 @@ class RetailPolishTests(unittest.TestCase):
         self.assertEqual(lit_rgb((100,120,140),1),(100,120,140))
 
     def test_voxel_shadow_has_transparent_dark_pixels(self):
-        identity=(1,0,0,0,0,1,0,0,0,0,1,0)
-        limb=SimpleNamespace(name='body',size=(2,2,2),minimum=(0,0,0),
-                             maximum=(4,4,4),scale=1,matrix=identity,
-                             voxels=((0,0,1,5,0),(1,0,1,5,0)))
-        model=SimpleNamespace(palette=[(160,140,120)]*256,limbs=[limb])
-        with patch('game.entities.voxel_sprite.Vxl',return_value=model):
-            sprite=VoxelSprite(b'vxl',None)
+        from test_expanded import fixture
+        v,h=fixture()
+        sprite=VoxelSprite(v,h,[(160,140,120)]*256)
         image=sprite.image(0,0,0)
+        self.assertEqual(sprite.lighting.raster,'ordered')
+        self.assertEqual(sprite.ordered_fallbacks,0)
         self.assertIs(image,sprite.image(0,0,0))
-        pixels=[image.get_at((x,y)) for y in range(80) for x in range(80)]
-        self.assertTrue(any(p.a==100 and p.r==0 for p in pixels))
+        pixels=[image.get_at((x,y)) for y in range(image.get_height()) for x in range(image.get_width())]
+        self.assertTrue(any(p.a==128 and p.r==p.g==p.b==0 for p in pixels))
         self.assertTrue(any(p.a==255 and p.r>100 for p in pixels))
+        body=sprite.image(0,0,0,shadow_enabled=False)
+        self.assertFalse(any(0<body.get_at((x,y)).a<255 for y in range(body.get_height()) for x in range(body.get_width())))
+        self.assertEqual(pygame.mask.from_surface(image,128).count(),pygame.mask.from_surface(body,128).count())
 
     def test_building_idle_production_and_damaged_exclusive(self):
         idle=AnimationTrack(('idle',),role='idle',
