@@ -78,6 +78,9 @@ def run():
     if sys.argv[1:2] == ['--audit-maps']:
         from tools.map_compatibility_audit import main as audit_maps
         raise SystemExit(audit_maps(sys.argv[2:]))
+    if sys.argv[1:2] == ['--ordered-scene-stress']:
+        from tools.ordered_scene_stress import main as scene_stress
+        raise SystemExit(scene_stress(sys.argv[2:]))
     if sys.argv[1:2] == ['--ordered-runtime-audit']:
         from tools.ordered_runtime_audit import main as runtime_audit
         raise SystemExit(runtime_audit(sys.argv[2:]))

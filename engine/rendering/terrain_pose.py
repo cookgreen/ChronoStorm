@@ -7,7 +7,7 @@ from parsers.voxel_pose import transform
 FLAT=(0,0)
 
 def cell_gradient(world,unit,cell):
-    if cell not in world.ramp_cells or cell not in world.tiles: return FLAT
+    if cell not in world.ramp_cells or cell not in world.tiles or cell in world.terrain_blocked: return FLAT
     if cell in world.bridges.cells: return FLAT
     center=world.tiles[cell].height
     slopes=[]
@@ -15,7 +15,7 @@ def cell_gradient(world,unit,cell):
         values=[]
         for sign in (-1,1):
             other=list(cell);other[axis]+=sign;other=tuple(other)
-            if other not in world.tiles or other in world.bridges.cells: continue
+            if other not in world.tiles or other in world.bridges.cells or other in world.terrain_blocked: continue
             delta=world.tiles[other].height-center
             if abs(delta)==1 and world.step_allowed(unit,cell,other):
                 values.append(sign*delta)
