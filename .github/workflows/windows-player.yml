@@ -69,7 +69,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Frozen smoke test failed: $LASTEXITCODE" }
           & ./dist/ChronoStorm/ChronoStorm.exe --audit-maps --help
           if ($LASTEXITCODE -ne 0) { throw 'Frozen audit CLI failed' }
-          foreach ($flag in @('--voxel-lab','--voxel-compare','--voxel-calibrate','--visual-baseline','--native-voxel-audit')) {
+          foreach ($flag in @('--voxel-lab','--voxel-compare','--voxel-calibrate','--visual-baseline','--native-voxel-audit','--audit-voxel-rle')) {
             & ./dist/ChronoStorm/ChronoStorm.exe $flag --help
             if ($LASTEXITCODE -ne 0) { throw "Frozen voxel CLI failed: $flag" }
           }
