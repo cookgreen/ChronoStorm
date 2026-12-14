@@ -129,7 +129,7 @@ def main(argv=None):
                                  vpl_used=s.vpl is not None,factors=list(factors),cache_entries=len(s.cache),
                                  ordered_fallbacks=s.ordered_fallbacks,ordered_last_error=s.ordered_last_error,
                                  indexed_hits=s.ordered_scene.hits if s.ordered_scene else 0,
-                                 indexed_misses=s.ordered_scene.misses if s.ordered_scene else 0)))
+                                 indexed_misses=s.ordered_scene.misses if s.ordered_scene else 0))
             factory.sprites.clear()
         pygame.image.save(sheet,str(out/'atlas.png'))
         vplraw=assets.get_file('voxels.vpl')
