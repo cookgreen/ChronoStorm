@@ -111,7 +111,7 @@ class OrderedScene:
         body=bytearray()
         # Native-sized index buffer: C-level nonzero scan avoids 65K Python iterations.
         import re
-        for match in re.finditer(rb'[^\\x00]+',target.indices):
+        for match in re.finditer(rb'[^\x00]+',target.indices):
             for address in range(match.start(),match.end()):
                 color=target.indices[address]
                 if not (0<address%256<255 and 0<address//256<255): raise ValueError('Ordered body touches buffer edge')
