@@ -33,7 +33,10 @@ class MapLighting:
                    tuple(number(s.get(k),1.) for k in ('red','green','blue')),tuple(lamps))
     @classmethod
     def from_map(cls,data,rules):
-        if data is None: return cls()
+        if data is None:
+            settings=rules.section('AudioVisual')
+            extras=tuple(number(settings.get(k),0.) for k in ('extraunitlight','extrainfantrylight','extraaircraftlight'))
+            return cls(unit_lights=extras)
         lamps=[]
         for p in data.placements:
             if p.kind!='Structures' or (p.x,p.y) not in data.tiles: continue
@@ -50,7 +53,7 @@ class MapLighting:
         extras=tuple(number(settings.get(k),0.) for k in ('extraunitlight','extrainfantrylight','extraaircraftlight'))
         return cls(m.ambient,m.level,m.ground,m.tint,m.lamps,extras)
     @lru_cache(maxsize=32768)
-    def sample(self,x,y,height=0,category=None):
+    def components(self,x,y,height=0,category=None):
         index={'vehicle':0,'infantry':1,'aircraft':2}.get(category)
         extra=self.unit_lights[index] if index is not None else 0.
         ambient=self.ambient-self.ground+self.level*height+extra
@@ -60,5 +63,11 @@ class MapLighting:
             if distance<lamp.radius:
                 weight=lamp.intensity*(1-distance/lamp.radius)
                 for i,c in enumerate(lamp.tint): rgb[i]+=weight*c
-        # 1/32-step bins bound the number of sprite variants. 256 is identity.
-        return tuple(max(0,min(512,round(c*32)*8)) for c in rgb)
+        # Separate scalar and RGB profile for optional LightConvert; local lamps
+        # remain an additive scene approximation, not measured native gathering.
+        scalar=max(0.,min(2.,ambient+sum(max(0.,c-ambient*t) for c,t in zip(rgb,self.tint))/3))
+        profile=tuple(max(0,min(2000,round(c/max(scalar,1e-9)*1000))) for c in rgb)
+        return tuple(max(0,min(512,round(c*32)*8)) for c in rgb), (round(scalar*32)*1000//32,profile)
+    @lru_cache(maxsize=32768)
+    def sample(self,x,y,height=0,category=None):
+        return self.components(x,y,height,category)[0]

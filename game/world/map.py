@@ -325,6 +325,14 @@ class IsometricMap:
         self._visible_cache_key=key
         return self._visible_cache
 
+    def vehicle_gradient(self,unit):
+        from engine.rendering.terrain_pose import unit_gradient
+        return unit_gradient(self,unit)
+
+    def light_profile(self,x,y,height,category=None):
+        if self.environment is None: return None
+        return self.environment.components(round(x),round(y),round(height),category)[1]
+
     def light_factors(self,x,y,height=None,category=None):
         if self.environment is None: return (256,256,256)
         x,y=round(x),round(y)

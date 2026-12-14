@@ -14,7 +14,8 @@ from engine.rendering.ordered_geometry import prepare
 from engine.rendering.ordered_voxel import Visibility,draw_section
 from engine.rendering.voxel_lighting import native_page
 from engine.rendering.fixed_voxel import shadow_column_points
-from parsers.voxel_pose import transform,limb_matrix,LEPTON_TO_MODEL
+from parsers.voxel_pose import transform,limb_matrix,LEPTON_TO_MODEL,normal_transform,direction
+from engine.rendering.terrain_pose import tilt_camera,FLAT,linear
 from parsers.voxel_normals import NORMALS
 from parsers.voxel_rle import read_sections
 
@@ -22,6 +23,9 @@ def camera_for_heading(heading):
     # Existing gameplay convention: heading 0 faces screen right; 8 down.
     # Measured native step 4 faces right; 12 down.
     return draw_matrix((int(heading)+4)%32)
+
+def pose_camera(heading,gradient=FLAT):
+    return tilt_camera(camera_for_heading(heading),camera_for_heading(0),gradient)
 
 def project_offset(camera,leptons):
     x,y,z=transform(camera,(leptons*LEPTON_TO_MODEL,0,0))
@@ -44,6 +48,18 @@ def flat_pages(kind,heading,count):
     for i in range(253,256): pages[i]=min(16,count-1)
     return bytes(pages)
 
+@lru_cache(maxsize=512)
+def articulated_pages(kind,heading,count,gradient,normal_matrix):
+    from engine.rendering.voxel_lighting import normalize
+    if kind not in (2,4): raise ValueError('Unsupported ordered normal table')
+    camera=pose_camera(heading,gradient)
+    pages=bytearray(256)
+    for i,n in enumerate(NORMALS[kind]): pages[i]=native_page(normalize(direction(normal_matrix,n)),camera,count)
+    for i in range(253,256): pages[i]=min(16,count-1)
+    return bytes(pages)
+
+IDENTITY=(1.,0.,0.,0.,1.,0.,0.,0.,1.)
+
 @dataclass(frozen=True)
 class IndexedPose:
     body: bytes  # little-endian address + palette index
@@ -60,25 +76,29 @@ class OrderedScene:
         self.vpl=vpl;self.turret_offset=turret_offset;self.shadow_index=shadow_index
         self.cache=OrderedDict();self.bytes=0;self.hits=0;self.misses=0
 
-    def pose(self,frame,hull,turret,elevation):
+    def pose(self,frame,hull,turret,elevation,gradient=FLAT):
         # Ignore unused turret/elevation inputs so nonarticulated units reuse poses.
         has_turret=any(role!='body' for role,*_ in self.parts)
         has_barrel=any(role=='barrel' for role,*_ in self.parts)
-        key=(tuple(frame%m.frames if m else 0 for _,_,m,_ in self.parts),hull,turret if has_turret else hull,elevation if has_barrel else 0)
+        key=(tuple(frame%m.frames if m else 0 for _,_,m,_ in self.parts),hull,turret if has_turret else hull,elevation if has_barrel else 0,gradient)
         if key in self.cache:
             self.hits+=1;self.cache.move_to_end(key);return self.cache[key]
         self.misses+=1
         target=Visibility();shadow=set()
-        hull_camera=camera_for_heading(hull)
+        hull_camera=pose_camera(hull,gradient)
         for role,model,motion,sections in self.parts:
             heading=hull if role=='body' else turret
-            camera=camera_for_heading(heading)
+            camera=pose_camera(heading,gradient)
             offset=(0,0,0) if role=='body' else project_offset(hull_camera,self.turret_offset)
             # Missing VPL uses identity shade lookup, not the retired renderer.
-            pages=flat_pages(model.limbs[0].normal_type,heading,len(self.vpl.sections)) if self.vpl else bytes(256)
             for i,(limb,section) in enumerate(zip(model.limbs,sections)):
                 matrix=limb_matrix(limb,motion,frame)
                 if role=='barrel': matrix=pitched_matrix(matrix,limb,elevation)
+                if self.vpl:
+                    kind=model.limbs[0].normal_type;count=len(self.vpl.sections)
+                    normal=normal_transform(matrix)
+                    pages=flat_pages(kind,heading,count) if gradient==FLAT and normal==IDENTITY else articulated_pages(kind,heading,count,gradient,normal)
+                else: pages=bytes(256)
                 params,project=prepare(limb,matrix,camera,screen_offset=offset)
                 draw_section(target,section,params,pages,self.vpl.index if self.vpl else lambda color,page:color)
                 if role=='body' and i==self.shadow_index:
@@ -89,8 +109,11 @@ class OrderedScene:
                             if not (0<=xx<256 and 0<=sy<256): raise ValueError('Ordered shadow outside buffer')
                             shadow.add(sy*256+xx)
         body=bytearray()
-        for address,color in enumerate(target.indices):
-            if color:
+        # Native-sized index buffer: C-level nonzero scan avoids 65K Python iterations.
+        import re
+        for match in re.finditer(rb'[^\\x00]+',target.indices):
+            for address in range(match.start(),match.end()):
+                color=target.indices[address]
                 if not (0<address%256<255 and 0<address//256<255): raise ValueError('Ordered body touches buffer edge')
                 body.extend(pack('<HB',address,color))
         if not body: raise ValueError('Empty ordered pose')

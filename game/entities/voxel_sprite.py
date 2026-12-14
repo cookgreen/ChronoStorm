@@ -13,7 +13,7 @@ from parsers.voxel_pose import (MODEL_PIXELS, steps, limb_matrix, transform, nor
 import pygame
 from engine.rendering.voxel_raster import project_solid, SolidCell, GroundShadow, shadow_columns
 from engine.rendering.fixed_voxel import FixedCell, wins, shadow_column_points, screen_stencil
-from engine.rendering.native_palette import combined_palette
+from engine.rendering.native_palette import combined_palette,scene_palette
 from parsers.voxel import Vxl,Hva
 from parsers.voxel_normals import indexed_normal
 from engine.rendering.voxel_lighting import VoxelLighting, transformed_normal, resolve_raster
@@ -146,17 +146,20 @@ class VoxelSprite:
         return image.get_rect(topleft=(round(position[0]-self.ground_anchor[0]),
                                        round(position[1]-self.ground_anchor[1])))
 
-    def image(self, frame, hull, turret, elevation=0, *, factors=(256,256,256), shadow_enabled=True, raster=None):
+    def image(self, frame, hull, turret, elevation=0, *, factors=(256,256,256), shadow_enabled=True, raster=None, gradient=(0,0), light_profile=None):
         raster=resolve_raster(raster if raster is not None else self.lighting.raster)
+        gradient=tuple(gradient) if raster=='ordered' else (0,0)
+        if len(gradient)!=2 or any(type(v) is not int or abs(v)>4 for v in gradient): raise ValueError('Invalid slope gradient')
         frame=int(frame)
         hull=int(hull)%32;turret=int(turret)%32
         elevation=max(-2,min(2,int(elevation)))
         frame_key=tuple(frame%m.frames if m else 0 for _,_,m,_ in self.parts)
-        key=(frame_key,hull,turret,elevation,self.lighting,factors,shadow_enabled,raster)
+        key=(frame_key,hull,turret,elevation,self.lighting,factors,shadow_enabled,raster,gradient,light_profile)
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
-        palette=(combined_palette(tuple(tuple(c[:3]) for c in self.palette),factors) if self.lighting.native565 else
+        palette=(scene_palette(tuple(tuple(c[:3]) for c in self.palette),light_profile) if self.lighting.native565 and light_profile is not None else
+                 combined_palette(tuple(tuple(c[:3]) for c in self.palette),factors) if self.lighting.native565 else
                  rgb565_palette(self.palette,factors) if self.lighting.rgb565 else
                  lit_palette(self.palette,factors) if factors!=(256,256,256) else self.palette)
         if raster=='ordered':
@@ -164,12 +167,12 @@ class VoxelSprite:
                 if self.ordered_scene is None:
                     from engine.rendering.ordered_scene import OrderedScene
                     self.ordered_scene=OrderedScene(self.parts,self.raw_parts,self.vpl,self.turret_offset,self.shadow_index)
-                pose=self.ordered_scene.pose(frame,hull,turret,elevation)
+                pose=self.ordered_scene.pose(frame,hull,turret,elevation,gradient)
                 result=self.ordered_scene.surface(pose,palette,self.canvas_size,self.ground_anchor,shadow_enabled)
             except ValueError as exc:
                 self.ordered_fallbacks+=1
                 self.ordered_last_error=str(exc)
-                result=self.image(frame,hull,turret,elevation,factors=factors,shadow_enabled=shadow_enabled,raster='fixed')
+                result=self.image(frame,hull,turret,elevation,factors=factors,shadow_enabled=shadow_enabled,raster='fixed',light_profile=light_profile)
             self.cache[key]=result
             if len(self.cache)>self.cache_limit: self.cache.popitem(last=False)
             return result

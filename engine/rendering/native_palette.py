@@ -46,3 +46,10 @@ def combined_palette(palette, factors, house=True):
     scales=tuple(scale16(round(k*1000/256)) for k in factors)
     row=brightness_row(1000)
     return tuple(unpack565(palette_word(rgb,i,row,scales,house=house)) for i,rgb in enumerate(palette))
+
+@lru_cache(maxsize=256)
+def scene_palette(palette,profile,house=True):
+    brightness,rgb=profile
+    scales=tuple(scale16(v) for v in rgb)
+    row=brightness_row(brightness)
+    return tuple(unpack565(palette_word(c,i,row,scales,house=house)) for i,c in enumerate(palette))

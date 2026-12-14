@@ -38,3 +38,21 @@ def apply(palette,hsv,first=16,last=31):
 def from_rgb(rgb):
     """Fallback only: RGB-derived HSV is not the original selected color scheme."""
     return tuple(round(x*255) for x in rgb_to_hsv(*(c/255 for c in rgb[:3])))
+
+# ChronoStorm roster color slots map to actual stock Rules color names.
+# This is our roster policy, not a recovered original multiplayer slot table.
+ROSTER_SCHEMES=('DarkRed','DarkBlue','Gold','Green','Purple','DarkSky','Orange','LightGrey')
+
+def rules_house_hsv(rules,owner):
+    name=rules.get_string(owner,'Color','')
+    if not name:
+        faction,sep,slot=owner.casefold().partition(':')
+        if faction in ('soviet','allied'):
+            if sep:
+                try: i=int(slot)
+                except ValueError: return None
+                if not 2<=i<len(ROSTER_SCHEMES): return None
+            else: i=0 if faction=='soviet' else 1
+            name=ROSTER_SCHEMES[i]
+    raw=rules.get_string('Colors',name,'') if name else ''
+    return parse_hsv(raw) if raw else None

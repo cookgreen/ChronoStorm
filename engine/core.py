@@ -134,7 +134,7 @@ class EngineCore:
             from engine.rendering.palette_remap import hsv_color
             for placement in self.map_data.placements:
                 name=self.map_data.ini.get_string(placement.owner,'Color')
-                raw_color=self.type_registry.rules.get_string('Colors',name,'') if name else ''
+                raw_color=self.map_data.ini.get_string('Colors',name,self.type_registry.rules.get_string('Colors',name,'')) if name else ''
                 if raw_color:
                     self.unit_factory.house_colors[placement.owner.casefold()]=hsv_color(raw_color)
                     if self.unit_factory.lighting.native_remap:

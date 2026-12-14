@@ -194,7 +194,11 @@ class Unit:
         x,y=project(self) if project is not None else map_system.grid_to_screen(self.grid_x,self.grid_y)
         return x + self.pixel_offset_x, y + self.pixel_offset_y
 
-    def sprite_image(self):
+    def sprite_image(self,map_system=None,shadow_enabled=True):
+        from game.entities.voxel_sprite import VoxelSprite
+        if isinstance(self.shp,VoxelSprite):
+            gradient=getattr(map_system,'vehicle_gradient',lambda u:(0,0))(self)
+            return self.shp.image(int(self.voxel_time*15),round(self.hull_heading),round(self.turret_heading),self.barrel_elevation,gradient=gradient,shadow_enabled=shadow_enabled)
         if hasattr(self.shp,'image'):
             return self.shp.image(int(self.voxel_time*15),round(self.hull_heading),round(self.turret_heading),self.barrel_elevation)
         return self.shp.frames[self.current_frame % len(self.shp.frames)]
@@ -208,7 +212,7 @@ class Unit:
     def sprite_rect(self, map_system):
         if not self.shp.frames:
             return None
-        image = self.sprite_image()
+        image = self.sprite_image(map_system)
         x, y = self.screen_position(map_system)
         return self._art_rect(image,map_system,(x,y))
 
@@ -230,7 +234,7 @@ class Unit:
         rect = self._art_rect(probe,map_system,(x,y))
         if not rect.collidepoint(pos):
             return False
-        image = self.sprite_image()
+        image = self.sprite_image(map_system,shadow_enabled=False)
         return body_pixel_at(image, self._art_rect(image,map_system,(x,y)), pos)
 
     def draw(self, surface, map_system):
@@ -245,8 +249,11 @@ class Unit:
         from game.entities.voxel_sprite import VoxelSprite
         category=getattr(self.unit_type,'category','vehicle')
         if isinstance(self.shp,VoxelSprite) and hasattr(map_system,'light_factors'):
-            factors=map_system.light_factors(self.grid_x,self.grid_y,map_system.unit_height(self),category)
-            image=self.shp.image(int(self.voxel_time*15),round(self.hull_heading),round(self.turret_heading),self.barrel_elevation,factors=factors)
+            height=map_system.unit_height(self)
+            factors=map_system.light_factors(self.grid_x,self.grid_y,height,category)
+            gradient=getattr(map_system,'vehicle_gradient',lambda u:(0,0))(self)
+            profile=getattr(map_system,'light_profile',lambda *a:None)(self.grid_x,self.grid_y,height,category) if self.shp.lighting.native565 else None
+            image=self.shp.image(int(self.voxel_time*15),round(self.hull_heading),round(self.turret_heading),self.barrel_elevation,factors=factors,gradient=gradient,light_profile=profile)
         else:
             image=self.sprite_image()
             if hasattr(map_system,'tint_art'): image=map_system.tint_art(image,self.grid_x,self.grid_y,category)
@@ -258,7 +265,7 @@ class Unit:
         surface.blit(image, rect)
         if self.selected:
             # SHP frames have transparent padding; select the actual sprite.
-            visible=image.get_bounding_rect(min_alpha=128).move(rect.x,rect.y).inflate(4,4)
+            visible=image.get_bounding_rect(min_alpha=255 if isinstance(self.shp,VoxelSprite) else 128).move(rect.x,rect.y).inflate(4,4)
             if visible.width>4 and visible.height>4:
                 n=max(2,min(7,visible.width//3,visible.height//3))
                 for x,y,dx,dy in ((visible.left,visible.top,1,1),(visible.right-1,visible.top,-1,1),(visible.left,visible.bottom-1,1,-1),(visible.right-1,visible.bottom-1,-1,-1)):

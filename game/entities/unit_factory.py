@@ -67,12 +67,10 @@ class UnitFactory:
                         if hasattr(self.registry,'rules'): base=house_rgb(self.registry.rules,owner,base)
                     first,last=(self.vpl.first_remap,self.vpl.last_remap) if self.vpl else (16,31)
                     if self.lighting.native_remap and (first,last)==(16,31):
-                        from engine.rendering.native_remap import apply,parse_hsv,from_rgb
+                        from engine.rendering.native_remap import apply,rules_house_hsv,from_rgb
                         hsv=self.house_hsv.get(owner.casefold())
                         if hsv is None and owner.casefold() not in self.house_colors and hasattr(self.registry,'rules'):
-                            name=self.registry.rules.get_string(owner,'Color','')
-                            raw=self.registry.rules.get_string('Colors',name,'') if name else ''
-                            if raw: hsv=parse_hsv(raw)
+                            hsv=rules_house_hsv(self.registry.rules,owner)
                         if hsv is None and base is not None: hsv=from_rgb(base)
                         voxel_palette=apply(voxel_palette,hsv,first,last)
                     else:
