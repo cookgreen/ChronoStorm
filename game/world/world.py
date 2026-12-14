@@ -28,6 +28,8 @@ class World:
         self._path_budget=2
         self.control_groups={}
         self.debug_markers=True
+        from engine.rendering.pose_warmup import PoseWarmup
+        self.voxel_warmup=PoseWarmup()
 
     def add_unit(self, unit):
         from game.world.stock_setup import owner_color
@@ -345,6 +347,9 @@ class World:
         return base + animation_depth_offset(track)
 
     def draw(self, surface):
+        draw_start=perf_counter()
+        self.voxel_warmup.begin()
+        self.map.voxel_warmup=self.voxel_warmup
         self.map.draw_terrain(surface, self.visibility)
         for cell, color in self.map_markers:
             if self.visibility is not None and cell not in self.visibility.visible:
@@ -465,3 +470,6 @@ class World:
             ex, ey = self.map.grid_to_screen(*shot.end)
             pygame.draw.line(surface, (255,220,105), (sx,sy-8), (ex,ey-8), 1)
             pygame.draw.circle(surface, (255,185,65), (int(ex),int(ey-8)), 3, 1)
+
+        # Optional work only, after all mandatory draws; no stale visible poses.
+        self.voxel_warmup.run(16.0-(perf_counter()-draw_start)*1000)

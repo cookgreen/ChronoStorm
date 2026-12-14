@@ -63,6 +63,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Ordered runtime regression tests failed' }
           python -m unittest discover -s tests -p test_rb14_ordered_terrain.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Ordered terrain regression tests failed' }
+          python -m unittest discover -s tests -p test_rb14_ordered_performance.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Ordered performance regression tests failed' }
       - name: Build portable player
         shell: pwsh
         run: ./build_windows.ps1

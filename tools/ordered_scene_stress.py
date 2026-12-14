@@ -12,10 +12,13 @@ from math import ceil,sqrt
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--assets',required=True);p.add_argument('--output',required=True)
-    p.add_argument('--counts',nargs='+',type=int,default=[25,100,200])
+    p.add_argument('--counts',nargs='+',type=int,default=[200,350,500])
     p.add_argument('--frames',type=int,default=8)
+    p.add_argument('--seed',type=int,default=49)
+    p.add_argument('--diverse',action='store_true',help='Use all 32 headings and independent turret headings')
+    p.add_argument('--no-ramps',action='store_true')
     a=p.parse_args(argv)
-    if not all(1<=n<=400 for n in a.counts) or not 2<=a.frames<=64: p.error('counts 1..400; frames 2..64')
+    if not all(1<=n<=500 for n in a.counts) or not 2<=a.frames<=64: p.error('counts 1..500; frames 2..64')
     os.environ.setdefault('SDL_VIDEODRIVER','dummy');os.environ.setdefault('SDL_AUDIODRIVER','dummy')
     import pygame
     from engine.asset_manager import AssetManager
@@ -36,7 +39,9 @@ def main(argv=None):
         reg=TypeRegistry.load(assets,loose_dir=a.assets)
         atlas=TerrainAtlas(assets,'TEMPERATE',strict=True,loose_dir=a.assets)
         pal=PalParser(assets.get_file('unittem.pal')).colors
+        import random
         for count in a.counts:
+            rng=random.Random(a.seed)
             factory=UnitFactory(reg,assets,pal)
             side=ceil(sqrt(count));size=side*2+4
             w=IsometricMap(size,size,None);w.attach_terrain(flat_terrain(atlas,size),atlas)
@@ -49,7 +54,8 @@ def main(argv=None):
             for i in range(count):
                 uid=('MTNK','HTNK','APOC','HTK')[i%4]
                 u=factory.create(uid,2+2*(i%side),2+2*(i//side),'Allied' if i%2==0 else 'Soviet')
-                u.hull_heading=(i%8)*4;u.turret_heading=u.hull_heading
+                u.hull_heading=rng.randrange(32) if a.diverse else (i%8)*4
+                u.turret_heading=rng.randrange(32) if a.diverse else u.hull_heading
                 units.append(u)
             units.sort(key=lambda u:sum(u.movement.cell))
             sprites=list({id(u.shp):u.shp for u in units}.values())
@@ -70,11 +76,15 @@ def main(argv=None):
                      indexed_hits=sum(s.ordered_scene.hits for s in sprites if s.ordered_scene),
                      indexed_misses=sum(s.ordered_scene.misses for s in sprites if s.ordered_scene),
                      indexed_bytes=sum(s.ordered_scene.bytes for s in sprites if s.ordered_scene),
-                     surface_entries=sum(len(s.cache) for s in sprites))
+                     surface_entries=sum(len(s.cache) for s in sprites),
+                     part_hits=sum(getattr(s.ordered_scene,'part_hits',0) for s in sprites if s.ordered_scene),
+                     part_misses=sum(getattr(s.ordered_scene,'part_misses',0) for s in sprites if s.ordered_scene),
+                     part_bytes=sum(getattr(s.ordered_scene,'part_bytes',0) for s in sprites if s.ordered_scene),
+                     distinct_initial_poses=len({(id(u.shp),u.hull_heading,u.turret_heading) for u in units}),diverse=a.diverse)
             report['stress'].append(row)
             pygame.image.save(surface,str(out/f'formation-{count}.png'))
         seen=set()
-        for name,mix in assets.named_mixes:
+        for name,mix in (() if a.no_ramps else assets.named_mixes):
             if name!='multi.mix': continue
             for crc in mix.files:
                 try:
@@ -112,7 +122,7 @@ def main(argv=None):
                     if len(seen)==3: break
                 except (ValueError,FileNotFoundError,KeyError) as exc:
                     report['map_errors'].append(dict(crc=f'{crc&0xffffffff:08X}',error=str(exc)))
-        report['passed']=bool(report['ramps']) and all(not r['fallbacks'] for r in report['stress']) and all(r['opaque_pixels'] and not r['fallbacks'] for r in report['ramps'])
+        report['passed']=(a.no_ramps or bool(report['ramps'])) and all(not r['fallbacks'] for r in report['stress']) and all(r['opaque_pixels'] and not r['fallbacks'] for r in report['ramps'])
         (out/'scene-stress-report.json').write_text(json.dumps(report,indent=2),encoding='utf8')
         print(json.dumps(report,indent=2))
         return 0 if report['passed'] else 1

@@ -11,7 +11,8 @@ from dataclasses import dataclass
 import pygame
 from engine.rendering.native_camera import draw_matrix
 from engine.rendering.ordered_geometry import prepare
-from engine.rendering.ordered_voxel import Visibility,draw_section
+from engine.rendering.ordered_voxel import Visibility
+from engine.rendering.ordered_commands import BufferedSection,apply_commands
 from engine.rendering.voxel_lighting import native_page
 from engine.rendering.fixed_voxel import shadow_column_points
 from parsers.voxel_pose import transform,limb_matrix,LEPTON_TO_MODEL,normal_transform,direction
@@ -70,44 +71,63 @@ class IndexedPose:
 class OrderedScene:
     MAX_BYTES=2*1024*1024
     MAX_POSES=64
+    MAX_PART_BYTES=4*1024*1024
+    MAX_PARTS=128
     def __init__(self,parts,raw_parts,vpl,turret_offset,shadow_index):
         self.parts=tuple((role,model,motion,read_sections(raw)) for (role,model,motion,_),raw in zip(parts,raw_parts))
         if len(self.parts)!=len(parts): raise ValueError('Missing ordered raw parts')
         self.vpl=vpl;self.turret_offset=turret_offset;self.shadow_index=shadow_index
         self.cache=OrderedDict();self.bytes=0;self.hits=0;self.misses=0
+        self.part_cache=OrderedDict();self.part_bytes=0;self.part_hits=0;self.part_misses=0
+        self.compiled=tuple(tuple(BufferedSection(s) for s in sections) for _,_,_,sections in self.parts)
+        self.has_turret=any(role!='body' for role,*_ in self.parts)
+        self.has_barrel=any(role=='barrel' for role,*_ in self.parts)
+
+    def pose_key(self,frame,hull,turret,elevation,gradient=FLAT):
+        return (tuple(frame%m.frames if m else 0 for _,_,m,_ in self.parts),hull%32,turret%32 if self.has_turret else hull%32,elevation if self.has_barrel else 0,tuple(gradient))
 
     def pose(self,frame,hull,turret,elevation,gradient=FLAT):
-        # Ignore unused turret/elevation inputs so nonarticulated units reuse poses.
-        has_turret=any(role!='body' for role,*_ in self.parts)
-        has_barrel=any(role=='barrel' for role,*_ in self.parts)
-        key=(tuple(frame%m.frames if m else 0 for _,_,m,_ in self.parts),hull,turret if has_turret else hull,elevation if has_barrel else 0,gradient)
+        key=self.pose_key(frame,hull,turret,elevation,gradient)
         if key in self.cache:
             self.hits+=1;self.cache.move_to_end(key);return self.cache[key]
         self.misses+=1
         target=Visibility();shadow=set()
         hull_camera=pose_camera(hull,gradient)
-        for role,model,motion,sections in self.parts:
+        for part,(role,model,motion,sections) in enumerate(self.parts):
             heading=hull if role=='body' else turret
-            camera=pose_camera(heading,gradient)
             offset=(0,0,0) if role=='body' else project_offset(hull_camera,self.turret_offset)
-            # Missing VPL uses identity shade lookup, not the retired renderer.
-            for i,(limb,section) in enumerate(zip(model.limbs,sections)):
-                matrix=limb_matrix(limb,motion,frame)
-                if role=='barrel': matrix=pitched_matrix(matrix,limb,elevation)
-                if self.vpl:
-                    kind=model.limbs[0].normal_type;count=len(self.vpl.sections)
-                    normal=normal_transform(matrix)
-                    pages=flat_pages(kind,heading,count) if gradient==FLAT and normal==IDENTITY else articulated_pages(kind,heading,count,gradient,normal)
-                else: pages=bytes(256)
-                params,project=prepare(limb,matrix,camera,screen_offset=offset)
-                draw_section(target,section,params,pages,self.vpl.index if self.vpl else lambda color,page:color)
-                if role=='body' and i==self.shadow_index:
-                    for point in shadow_column_points(limb):
-                        x,y,_=project(point)
-                        sx,sy=int(x+132),int(y+131)
-                        for xx in (sx,sx+1):
-                            if not (0<=xx<256 and 0<=sy<256): raise ValueError('Ordered shadow outside buffer')
-                            shadow.add(sy*256+xx)
+            part_key=(part,frame%motion.frames if motion else 0,heading%32,elevation if role=='barrel' else 0,gradient,offset)
+            if part_key in self.part_cache:
+                self.part_hits+=1;self.part_cache.move_to_end(part_key)
+                streams,mask,cost=self.part_cache[part_key]
+            else:
+                self.part_misses+=1
+                camera=pose_camera(heading,gradient)
+                streams=[];mask=set()
+                for i,(limb,section) in enumerate(zip(model.limbs,sections)):
+                    matrix=limb_matrix(limb,motion,frame)
+                    if role=='barrel': matrix=pitched_matrix(matrix,limb,elevation)
+                    if self.vpl:
+                        kind=model.limbs[0].normal_type;count=len(self.vpl.sections)
+                        normal=normal_transform(matrix)
+                        pages=flat_pages(kind,heading,count) if gradient==FLAT and normal==IDENTITY else articulated_pages(kind,heading,count,gradient,normal)
+                    else: pages=bytes(256)
+                    params,project=prepare(limb,matrix,camera,screen_offset=offset)
+                    streams.append(self.compiled[part][i].commands(params,pages,self.vpl.index if self.vpl else lambda color,page:color))
+                    if role=='body' and i==self.shadow_index:
+                        for point in shadow_column_points(limb):
+                            x,y,_=project(point)
+                            sx,sy=int(x+132),int(y+131)
+                            for xx in (sx,sx+1):
+                                if not (0<=xx<256 and 0<=sy<256): raise ValueError('Ordered shadow outside buffer')
+                                mask.add(sy*256+xx)
+                mask=tuple(sorted(mask));cost=sum(s.itemsize*len(s) for s in streams)+len(mask)*2
+                if cost<=self.MAX_PART_BYTES:
+                    self.part_cache[part_key]=(streams,mask,cost);self.part_bytes+=cost
+                    while len(self.part_cache)>self.MAX_PARTS or self.part_bytes>self.MAX_PART_BYTES:
+                        self.part_bytes-=self.part_cache.popitem(last=False)[1][2]
+            for stream in streams: apply_commands(target,stream)
+            shadow.update(mask)
         body=bytearray()
         # Native-sized index buffer: C-level nonzero scan avoids 65K Python iterations.
         import re

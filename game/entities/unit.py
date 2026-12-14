@@ -253,7 +253,19 @@ class Unit:
             factors=map_system.light_factors(self.grid_x,self.grid_y,height,category)
             gradient=getattr(map_system,'vehicle_gradient',lambda u:(0,0))(self)
             profile=getattr(map_system,'light_profile',lambda *a:None)(self.grid_x,self.grid_y,height,category) if self.shp.lighting.native565 else None
-            image=self.shp.image(int(self.voxel_time*15),round(self.hull_heading),round(self.turret_heading),self.barrel_elevation,factors=factors,gradient=gradient,light_profile=profile)
+            frame=int(self.voxel_time*15);h=round(self.hull_heading)%32;t=round(self.turret_heading)%32
+            image=self.shp.image(frame,h,t,self.barrel_elevation,factors=factors,gradient=gradient,light_profile=profile)
+            warm=getattr(map_system,'voxel_warmup',None)
+            scene=self.shp.ordered_scene
+            if warm is not None and scene is not None:
+                previous=getattr(self,'_last_voxel_heading',None)
+                if previous is None or previous!=(h,t):
+                    dh=(h-previous[0]+16)%32-16 if previous else 0
+                    dt=(t-previous[1]+16)%32-16 if previous else 0
+                    nh=(h+(1 if dh>0 else -1 if dh<0 else 4))%32
+                    nt=(t+(1 if dt>0 else -1 if dt<0 else 0))%32
+                    warm.offer(scene,(frame,nh,nt,self.barrel_elevation,gradient))
+                self._last_voxel_heading=(h,t)
         else:
             image=self.sprite_image()
             if hasattr(map_system,'tint_art'): image=map_system.tint_art(image,self.grid_x,self.grid_y,category)
