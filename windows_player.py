@@ -78,6 +78,9 @@ def run():
     if sys.argv[1:2] == ['--audit-maps']:
         from tools.map_compatibility_audit import main as audit_maps
         raise SystemExit(audit_maps(sys.argv[2:]))
+    if sys.argv[1:2] == ['--ordered-voxel-preview']:
+        from tools.ordered_voxel_preview import main as ordered_preview
+        raise SystemExit(ordered_preview(sys.argv[2:]))
     if sys.argv[1:2] == ['--audit-voxel-rle']:
         from tools.real_rle_audit import main as real_rle_audit
         raise SystemExit(real_rle_audit(sys.argv[2:]))
