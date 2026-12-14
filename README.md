@@ -148,3 +148,6 @@ CI uses synthetic fixtures and is not proof of full retail compatibility. See [s
 ## License and original game assets
 
 ChronoStorm's own source code is licensed under the [MIT License](LICENSE). It is an independent fan-made project, not an official Electronic Arts product or a distribution of the original games. Game artwork, data, trademarks and audio are not covered by the project's MIT license. No original proprietary game archives are distributed with this source. Screenshots demonstrate the engine running with locally supplied assets.
+
+### Voxel renderer (RB14-V.42 default promotion)
+Ordered RLE and measured house-color ramps are now the default. No local Rules.ini edits required. Legacy `ChronoStormVoxelRaster=splat` migrates to `ordered`; rectangular Splat drawing is removed. Solid/Fixed remain diagnostic choices; an unsupported ordered pose falls back to Fixed with a diagnostic. See [migration notes](docs/RB14-ordered-default.md).

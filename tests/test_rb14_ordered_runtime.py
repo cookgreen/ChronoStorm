@@ -40,12 +40,22 @@ class OrderedRuntimeTests(unittest.TestCase):
                 self.assertGreater(im.get_bounding_rect(min_alpha=255).width,0)
         self.assertEqual(s.ordered_fallbacks,0)
         self.assertEqual(s.ordered_scene.misses,8)
-    def test_missing_vpl_falls_back(self):
+    def test_missing_vpl_keeps_ordered_geometry(self):
         v,h=fixture();s=VoxelSprite(v,h,[(i,i,i) for i in range(256)],lighting=VoxelLighting(raster='ordered'))
         im=s.image(0,0,0)
-        self.assertEqual(s.ordered_fallbacks,1)
+        self.assertEqual(s.ordered_fallbacks,0)
+        self.assertIsNotNone(s.ordered_scene)
+        self.assertGreater(im.get_bounding_rect(min_alpha=128).width,0)
         self.assertIs(im,s.image(0,0,0))
         self.assertIs(im,s.image(0,0,0,raster='splat'))
+    def test_geometry_failure_falls_back_to_fixed(self):
+        from unittest.mock import patch
+        s=self.make()
+        with patch('engine.rendering.ordered_scene.OrderedScene.pose',side_effect=ValueError('test failure')):
+            im=s.image(0,0,0)
+        self.assertEqual(s.ordered_fallbacks,1)
+        self.assertEqual(s.ordered_last_error,'test failure')
+        self.assertIs(im,s.image(0,0,0,raster='fixed'))
     def test_pitch_keeps_pivot(self):
         v,h=fixture();l=Vxl(v).limbs[0];m=l.matrix
         p=(l.minimum[0],(l.minimum[1]+l.maximum[1])/2,(l.minimum[2]+l.maximum[2])/2)
@@ -54,6 +64,9 @@ class OrderedRuntimeTests(unittest.TestCase):
     def test_rules_and_lut(self):
         self.assertEqual(VoxelLighting.from_rules(IniParser(data='[AudioVisual]\nChronoStormVoxelRaster=ordered')).raster,'ordered')
         self.assertEqual(flat_pages(4,0,32)[253:],bytes([16]*3))
-        self.assertEqual(VoxelLighting().raster,'splat')
+        self.assertEqual(VoxelLighting().raster,'ordered')
+        self.assertEqual(VoxelLighting(raster='splat').raster,'ordered')
+        self.assertTrue(VoxelLighting.from_rules(IniParser(data='')).native_remap)
+        self.assertEqual(VoxelLighting.from_rules(IniParser(data='[AudioVisual]\nChronoStormVoxelRaster=splat')).raster,'ordered')
 
 if __name__=='__main__': unittest.main()

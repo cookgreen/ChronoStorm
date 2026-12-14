@@ -74,12 +74,13 @@ class OrderedScene:
             heading=hull if role=='body' else turret
             camera=camera_for_heading(heading)
             offset=(0,0,0) if role=='body' else project_offset(hull_camera,self.turret_offset)
-            pages=flat_pages(model.limbs[0].normal_type,heading,len(self.vpl.sections))
+            # Missing VPL uses identity shade lookup, not the retired renderer.
+            pages=flat_pages(model.limbs[0].normal_type,heading,len(self.vpl.sections)) if self.vpl else bytes(256)
             for i,(limb,section) in enumerate(zip(model.limbs,sections)):
                 matrix=limb_matrix(limb,motion,frame)
                 if role=='barrel': matrix=pitched_matrix(matrix,limb,elevation)
                 params,project=prepare(limb,matrix,camera,screen_offset=offset)
-                draw_section(target,section,params,pages,self.vpl.index)
+                draw_section(target,section,params,pages,self.vpl.index if self.vpl else lambda color,page:color)
                 if role=='body' and i==self.shadow_index:
                     for point in shadow_column_points(limb):
                         x,y,_=project(point)

@@ -28,7 +28,7 @@ class FixedVoxelTests(unittest.TestCase):
     def test_new_modes_opt_in(self):
         p=VoxelLighting.from_rules(IniParser(data='[AudioVisual]\nChronoStormVoxelRaster=fixed\nChronoStormNative565=yes'))
         self.assertEqual(p.raster,'fixed');self.assertTrue(p.native565)
-        self.assertEqual(VoxelLighting().raster,'splat')
+        self.assertEqual(VoxelLighting().raster,'ordered')
         self.assertFalse(VoxelLighting().native565)
     def test_palette_observation_hashes(self):
         # Hashes of generated synthetic RGB565 tables from VERA20K's

@@ -16,7 +16,7 @@ from engine.rendering.fixed_voxel import FixedCell, wins, shadow_column_points, 
 from engine.rendering.native_palette import combined_palette
 from parsers.voxel import Vxl,Hva
 from parsers.voxel_normals import indexed_normal
-from engine.rendering.voxel_lighting import VoxelLighting, transformed_normal
+from engine.rendering.voxel_lighting import VoxelLighting, transformed_normal, resolve_raster
 from engine.rendering.palette_remap import lit_palette, rgb565_palette
 
 
@@ -147,8 +147,7 @@ class VoxelSprite:
                                        round(position[1]-self.ground_anchor[1])))
 
     def image(self, frame, hull, turret, elevation=0, *, factors=(256,256,256), shadow_enabled=True, raster=None):
-        raster=raster if raster is not None else getattr(self.lighting,'raster','splat')
-        if raster not in ('splat','solid','fixed','ordered'): raise ValueError('Unknown voxel raster')
+        raster=resolve_raster(raster if raster is not None else self.lighting.raster)
         frame=int(frame)
         hull=int(hull)%32;turret=int(turret)%32
         elevation=max(-2,min(2,int(elevation)))
@@ -162,7 +161,6 @@ class VoxelSprite:
                  lit_palette(self.palette,factors) if factors!=(256,256,256) else self.palette)
         if raster=='ordered':
             try:
-                if self.vpl is None: raise ValueError('Ordered raster requires VPL')
                 if self.ordered_scene is None:
                     from engine.rendering.ordered_scene import OrderedScene
                     self.ordered_scene=OrderedScene(self.parts,self.raw_parts,self.vpl,self.turret_offset,self.shadow_index)
@@ -171,7 +169,7 @@ class VoxelSprite:
             except ValueError as exc:
                 self.ordered_fallbacks+=1
                 self.ordered_last_error=str(exc)
-                result=self.image(frame,hull,turret,elevation,factors=factors,shadow_enabled=shadow_enabled,raster='splat')
+                result=self.image(frame,hull,turret,elevation,factors=factors,shadow_enabled=shadow_enabled,raster='fixed')
             self.cache[key]=result
             if len(self.cache)>self.cache_limit: self.cache.popitem(last=False)
             return result
@@ -191,19 +189,13 @@ class VoxelSprite:
                 nm=normal_transform(m)
                 pivot=transform(m,(limb.minimum[0],(limb.minimum[1]+limb.maximum[1])/2,
                                    (limb.minimum[2]+limb.maximum[2])/2))
-                # Sample footprint from transformed voxel axes, not model radius.
-                # An orthographic splat is approximate; use the projected cell
-                # extent to avoid gaps for rotated or non-unit-sized voxels.
-                ext=[0.,0.]
+                # Project actual voxel axes for the diagnostic solid/fixed paths.
                 axes=[]
                 for j,step in enumerate(steps(limb)):
                     x,y,z=(m[j]*step,m[4+j]*step,m[8+j]*step)
                     if pitch: x,z=rotate2(x,z,cp,sp)
                     x,y=rotate2(x,y,ca,sa)
                     axes.append((x*self.scale,y*self.scale,z*self.scale))
-                    ext[0]+=abs(x)*self.scale
-                    ext[1]+=abs(y*.5-z)*self.scale
-                sw,sh=(max(1,min(8,ceil(v))) for v in ext)
                 solid=SolidCell(tuple(project_solid(*v) for v in axes)) if raster=='solid' else None
                 fixed=FixedCell(tuple(project_solid(*v) for v in axes)) if raster=='fixed' else None
                 ground=GroundShadow(shadow_columns(axes)) if solid and shadow_enabled else None
@@ -222,14 +214,9 @@ class VoxelSprite:
                         X+=pivot[0];Z+=pivot[2]
                     X,Y=rotate2(X,Y,ca,sa)
                     X+=offset[0];Y+=offset[1]
-                    d=Y+Z*.5
-                    px=round(ox+X*self.scale);py=round(oy+(Y*.5-Z)*self.scale)
-                    sx=round(ox+(X+max(0,Z)*.65)*self.scale)
-                    sy=round(oy+(Y+max(0,Z)*.35)*.5*self.scale)
                     if ground:
                         for xx,yy in ground.samples(ox+(X+Z*.65)*self.scale,oy+(Y+Z*.35)*.5*self.scale,width,height):
                             shadow.set_at((xx,yy),(0,0,0,100))
-                    elif shadow_enabled and not fixed: pygame.draw.rect(shadow,(0,0,0,100),(sx-sw//2,sy-sh//2,sw,sh))
                     shade_key=(color,n)
                     rgb=shades.get(shade_key)
                     if rgb is None:
@@ -261,12 +248,6 @@ class VoxelSprite:
                                 depth[i]=front
                                 out.set_at((xx,yy),rgb)
                         continue
-                    for yy in range(max(0,py-sh//2),min(height,py-sh//2+sh)):
-                        for xx in range(max(0,px-sw//2),min(width,px-sw//2+sw)):
-                            i=yy*width+xx
-                            if d>depth[i]:
-                                depth[i]=d
-                                out.set_at((xx,yy),rgb)
         shadow.blit(out,(0,0))
         self.cache[key]=shadow
         if len(self.cache)>self.cache_limit: self.cache.popitem(last=False)

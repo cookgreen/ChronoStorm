@@ -50,6 +50,7 @@ Asset-free: ChronoStorm.exe --demo-menu
 RB14 map audit: ChronoStorm.exe --audit-maps --assets "D:\Games\RA2"
 Targeted audit: ChronoStorm.exe --audit-maps --assets "D:\Games\RA2" --reference 0A0F110D --all-spawns
 Reports: logs/map-compatibility.json and logs/map-errors.jsonl
+Default voxel renderer: Ordered RLE with native remap. Legacy Splat config migrates automatically.
 Voxel lab: ChronoStorm.exe --voxel-lab --assets "D:\Games\RA2" --output voxel-lab --units HTNK MTNK APOC --view
 Pixel compare: ChronoStorm.exe --voxel-compare --help
 VPL calibration: ChronoStorm.exe --voxel-calibrate --help

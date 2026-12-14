@@ -32,7 +32,7 @@ class OrderedVoxelTests(unittest.TestCase):
         p=[(i,i,i) for i in range(256)]
         r=apply(p,(0,255,255))
         self.assertEqual(r[16:32],list(red));self.assertEqual(r[:16],p[:16]);self.assertEqual(r[32:],p[32:])
-        self.assertFalse(VoxelLighting().native_remap)
+        self.assertTrue(VoxelLighting().native_remap)
     def test_observed_camera(self):
         self.assertEqual(len(DRAW_BITS),32)
         m=draw_matrix(0)

@@ -111,3 +111,6 @@ RB13 是持续开发阶段，不是原版完全兼容版本。97 个地图目录
 ## 许可与版权
 
 ChronoStorm 自有源码采用 [MIT 许可](LICENSE)，全部开发在 main 分支进行。本项目是独立的粉丝开源引擎，并非 Electronic Arts 官方产品或原版游戏发行包。原版美术、数据、音频及商标不属于本项目 MIT 许可范围，不随源码分发；截图仅用于展示本地原版资源下的引擎运行效果。
+
+### 体素渲染器（RB14-V.42 正式启用）
+默认使用 Ordered RLE 和原版观测阵营色阶，无需编辑 Rules.ini。旧 `ChronoStormVoxelRaster=splat` 自动迁移至 `ordered`，矩形 Splat 绘制已删除。Solid/Fixed 保留用于诊断；不支持的姿态回退至 Fixed 并记录原因。详见 [迁移说明](docs/RB14-ordered-default.md)。

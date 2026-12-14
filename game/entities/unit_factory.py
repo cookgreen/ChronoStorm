@@ -55,7 +55,7 @@ class UnitFactory:
                     from parsers.vpl import Vpl
                     raw=self.assets.get_file('voxels.vpl')
                     if raw: self.vpl=Vpl(raw)
-                    else: print('VPL absent: using provisional geometric RGB shading')
+                    else: print('VPL absent: ordered raster uses unshaded palette indices')
                     self._vpl_checked=True
                 from engine.rendering.palette_remap import remap_palette,house_rgb
                 from game.world.stock_setup import owner_color

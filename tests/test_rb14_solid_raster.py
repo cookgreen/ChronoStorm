@@ -38,7 +38,7 @@ class SolidRasterTests(unittest.TestCase):
         self.assertAlmostEqual(a[0],b[1])
         self.assertAlmostEqual(b[0],0)
     def test_raster_is_opt_in(self):
-        self.assertEqual(VoxelLighting.from_rules(IniParser(data='')).raster,'splat')
+        self.assertEqual(VoxelLighting.from_rules(IniParser(data='')).raster,'ordered')
         self.assertEqual(VoxelLighting.from_rules(IniParser(data='[AudioVisual]\nChronoStormVoxelRaster=solid')).raster,'solid')
         with self.assertRaises(ValueError): VoxelLighting(raster='bad')
 
