@@ -8,11 +8,11 @@ from parsers.voxel_pose import transform,steps
 from engine.rendering.ordered_voxel import BUFFER_FORWARD,BUFFER_REVERSE
 
 
-def prepare(limb,matrix,camera,offset=0):
+def prepare(limb,matrix,camera,offset=0,screen_offset=(0,0,0)):
     def project(point):
         x,y,z=transform(matrix,point)
         a,b,c=transform(camera,(x+offset,y,z))
-        return a,-b,c
+        return a+screen_offset[0],-b+screen_offset[1],c+screen_offset[2]
     stride=steps(limb)
     base=tuple(a+s/2 for a,s in zip(limb.minimum,stride))
     start=project(base)

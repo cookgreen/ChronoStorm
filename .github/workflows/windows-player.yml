@@ -59,6 +59,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Ordered voxel regression tests failed' }
           python -m unittest discover -s tests -p test_rb14_ordered_geometry.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Ordered geometry regression tests failed' }
+          python -m unittest discover -s tests -p test_rb14_ordered_runtime.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Ordered runtime regression tests failed' }
       - name: Build portable player
         shell: pwsh
         run: ./build_windows.ps1

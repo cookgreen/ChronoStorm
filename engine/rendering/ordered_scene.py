@@ -1,0 +1,113 @@
+"""Runtime adapter for the observed RLE painter.
+
+Geometry cache stores palette indices, not RGB. Flat facing matrices are measured
+YR data; HVA scaling, attachment pivots, shadow and gameplay phase remain candidates.
+"""
+from collections import OrderedDict
+from functools import lru_cache
+from struct import pack,iter_unpack
+from math import cos,sin,pi
+from dataclasses import dataclass
+import pygame
+from engine.rendering.native_camera import draw_matrix
+from engine.rendering.ordered_geometry import prepare
+from engine.rendering.ordered_voxel import Visibility,draw_section
+from engine.rendering.voxel_lighting import native_page
+from engine.rendering.fixed_voxel import shadow_column_points
+from parsers.voxel_pose import transform,limb_matrix,LEPTON_TO_MODEL
+from parsers.voxel_normals import NORMALS
+from parsers.voxel_rle import read_sections
+
+def camera_for_heading(heading):
+    # Existing gameplay convention: heading 0 faces screen right; 8 down.
+    # Measured native step 4 faces right; 12 down.
+    return draw_matrix((int(heading)+4)%32)
+
+def project_offset(camera,leptons):
+    x,y,z=transform(camera,(leptons*LEPTON_TO_MODEL,0,0))
+    return x,-y,z
+
+def pitched_matrix(m,limb,elevation):
+    if not elevation: return m
+    a=elevation*pi/24;c,s=cos(a),sin(a)
+    px,_,pz=transform(m,(limb.minimum[0],(limb.minimum[1]+limb.maximum[1])/2,(limb.minimum[2]+limb.maximum[2])/2))
+    x=tuple(c*m[i]-s*m[8+i] for i in range(4))
+    z=tuple(s*m[i]+c*m[8+i] for i in range(4))
+    return (*x[:3],x[3]+px-c*px+s*pz,*m[4:8],*z[:3],z[3]+pz-s*px-c*pz)
+
+@lru_cache(maxsize=128)
+def flat_pages(kind,heading,count):
+    if kind not in (2,4): raise ValueError('Unsupported ordered normal table')
+    camera=camera_for_heading(heading)
+    pages=bytearray(256)
+    for i,n in enumerate(NORMALS[kind]): pages[i]=native_page(n,camera,count)
+    for i in range(253,256): pages[i]=min(16,count-1)
+    return bytes(pages)
+
+@dataclass(frozen=True)
+class IndexedPose:
+    body: bytes  # little-endian address + palette index
+    shadow: bytes  # little-endian address
+    @property
+    def size(self): return len(self.body)+len(self.shadow)
+
+class OrderedScene:
+    MAX_BYTES=2*1024*1024
+    MAX_POSES=64
+    def __init__(self,parts,raw_parts,vpl,turret_offset,shadow_index):
+        self.parts=tuple((role,model,motion,read_sections(raw)) for (role,model,motion,_),raw in zip(parts,raw_parts))
+        if len(self.parts)!=len(parts): raise ValueError('Missing ordered raw parts')
+        self.vpl=vpl;self.turret_offset=turret_offset;self.shadow_index=shadow_index
+        self.cache=OrderedDict();self.bytes=0;self.hits=0;self.misses=0
+
+    def pose(self,frame,hull,turret,elevation):
+        # Ignore unused turret/elevation inputs so nonarticulated units reuse poses.
+        has_turret=any(role!='body' for role,*_ in self.parts)
+        has_barrel=any(role=='barrel' for role,*_ in self.parts)
+        key=(tuple(frame%m.frames if m else 0 for _,_,m,_ in self.parts),hull,turret if has_turret else hull,elevation if has_barrel else 0)
+        if key in self.cache:
+            self.hits+=1;self.cache.move_to_end(key);return self.cache[key]
+        self.misses+=1
+        target=Visibility();shadow=set()
+        hull_camera=camera_for_heading(hull)
+        for role,model,motion,sections in self.parts:
+            heading=hull if role=='body' else turret
+            camera=camera_for_heading(heading)
+            offset=(0,0,0) if role=='body' else project_offset(hull_camera,self.turret_offset)
+            pages=flat_pages(model.limbs[0].normal_type,heading,len(self.vpl.sections))
+            for i,(limb,section) in enumerate(zip(model.limbs,sections)):
+                matrix=limb_matrix(limb,motion,frame)
+                if role=='barrel': matrix=pitched_matrix(matrix,limb,elevation)
+                params,project=prepare(limb,matrix,camera,screen_offset=offset)
+                draw_section(target,section,params,pages,self.vpl.index)
+                if role=='body' and i==self.shadow_index:
+                    for point in shadow_column_points(limb):
+                        x,y,_=project(point)
+                        sx,sy=int(x+132),int(y+131)
+                        for xx in (sx,sx+1):
+                            if not (0<=xx<256 and 0<=sy<256): raise ValueError('Ordered shadow outside buffer')
+                            shadow.add(sy*256+xx)
+        body=bytearray()
+        for address,color in enumerate(target.indices):
+            if color:
+                if not (0<address%256<255 and 0<address//256<255): raise ValueError('Ordered body touches buffer edge')
+                body.extend(pack('<HB',address,color))
+        if not body: raise ValueError('Empty ordered pose')
+        pose=IndexedPose(bytes(body),b''.join(pack('<H',p) for p in sorted(shadow)))
+        if pose.size<=self.MAX_BYTES:
+            self.cache[key]=pose;self.bytes+=pose.size
+            while len(self.cache)>self.MAX_POSES or self.bytes>self.MAX_BYTES:
+                self.bytes-=self.cache.popitem(last=False)[1].size
+        return pose
+
+    def surface(self,pose,palette,size,anchor,shadow_enabled=True):
+        out=pygame.Surface(size,pygame.SRCALPHA)
+        ox,oy=anchor
+        def coords(a):
+            x,y=a%256+ox-128,a//256+oy-128
+            if not (0<=x<size[0] and 0<=y<size[1]): raise ValueError('Ordered pose exceeds sprite canvas')
+            return x,y
+        if shadow_enabled:
+            for a, in iter_unpack('<H',pose.shadow): out.set_at(coords(a),(0,0,0,128))
+        for a,color in iter_unpack('<HB',pose.body): out.set_at(coords(a),(*palette[color][:3],255))
+        return out

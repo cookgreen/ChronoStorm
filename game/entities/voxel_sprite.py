@@ -101,6 +101,10 @@ class VoxelSprite:
 
     def __init__(self, vxl, hva, palette=None, turret=None, barrel=None, turret_offset=0, vpl=None, lighting=None, shadow_index=0):
         self.parts=[]
+        self.raw_parts=[]
+        self.ordered_scene=None
+        self.ordered_fallbacks=0
+        self.ordered_last_error=None
         for role,pair in [('body',(vxl,hva)),('turret',turret),('barrel',barrel)]:
             if pair is None: continue
             model=Vxl(pair[0])
@@ -109,6 +113,7 @@ class VoxelSprite:
                 try: motion.bind_limbs(limb.name for limb in model.limbs)
                 except ValueError as exc: raise ValueError('VXL/HVA limb mismatch: '+role+' ('+str(exc)+')') from exc
             self.parts.append((role,model,motion,surface_points(model)))
+            self.raw_parts.append(pair[0])
         self.palette=palette or self.parts[0][1].palette
         self.vpl=vpl
         self.lighting=lighting or VoxelLighting()
@@ -143,7 +148,7 @@ class VoxelSprite:
 
     def image(self, frame, hull, turret, elevation=0, *, factors=(256,256,256), shadow_enabled=True, raster=None):
         raster=raster if raster is not None else getattr(self.lighting,'raster','splat')
-        if raster not in ('splat','solid','fixed'): raise ValueError('Unknown voxel raster')
+        if raster not in ('splat','solid','fixed','ordered'): raise ValueError('Unknown voxel raster')
         frame=int(frame)
         hull=int(hull)%32;turret=int(turret)%32
         elevation=max(-2,min(2,int(elevation)))
@@ -155,6 +160,21 @@ class VoxelSprite:
         palette=(combined_palette(tuple(tuple(c[:3]) for c in self.palette),factors) if self.lighting.native565 else
                  rgb565_palette(self.palette,factors) if self.lighting.rgb565 else
                  lit_palette(self.palette,factors) if factors!=(256,256,256) else self.palette)
+        if raster=='ordered':
+            try:
+                if self.vpl is None: raise ValueError('Ordered raster requires VPL')
+                if self.ordered_scene is None:
+                    from engine.rendering.ordered_scene import OrderedScene
+                    self.ordered_scene=OrderedScene(self.parts,self.raw_parts,self.vpl,self.turret_offset,self.shadow_index)
+                pose=self.ordered_scene.pose(frame,hull,turret,elevation)
+                result=self.ordered_scene.surface(pose,palette,self.canvas_size,self.ground_anchor,shadow_enabled)
+            except ValueError as exc:
+                self.ordered_fallbacks+=1
+                self.ordered_last_error=str(exc)
+                result=self.image(frame,hull,turret,elevation,factors=factors,shadow_enabled=shadow_enabled,raster='splat')
+            self.cache[key]=result
+            if len(self.cache)>self.cache_limit: self.cache.popitem(last=False)
+            return result
         width,height=self.canvas_size
         ox,oy=self.ground_anchor
         out=pygame.Surface(self.canvas_size,pygame.SRCALPHA)

@@ -23,7 +23,7 @@ def main(argv=None):
     p.add_argument('--ambient',type=float,default=1.);p.add_argument('--tint',nargs=3,type=float,default=(1.,1.,1.))
     p.add_argument('--extra-light',type=float,help='Override category ambient addition; default Rules.ini')
     p.add_argument('--view-vector',nargs=3,type=float)
-    p.add_argument('--raster',choices=('splat','solid','fixed'),default='splat')
+    p.add_argument('--raster',choices=('splat','solid','fixed','ordered'),default='splat')
     p.add_argument('--native-remap',action='store_true',help='Measured YR house color ramp; explicit HSV recommended')
     p.add_argument('--native-size',action='store_true',help='Preview models at original pixel size')
     p.add_argument('--native565',action='store_true',help='Observed YR palette arithmetic with provisional scene adapter')
@@ -126,7 +126,10 @@ def main(argv=None):
                                  seconds=elapsed,body_pixels=pygame.mask.from_surface(body,127).count(),
                                  shadow_only_pixels=pygame.mask.from_surface(image,0).count()-pygame.mask.from_surface(body,0).count(),
                                  full_bounds=list(image.get_bounding_rect(min_alpha=1)),
-                                 vpl_used=s.vpl is not None,factors=list(factors),cache_entries=len(s.cache)))
+                                 vpl_used=s.vpl is not None,factors=list(factors),cache_entries=len(s.cache),
+                                 ordered_fallbacks=s.ordered_fallbacks,ordered_last_error=s.ordered_last_error,
+                                 indexed_hits=s.ordered_scene.hits if s.ordered_scene else 0,
+                                 indexed_misses=s.ordered_scene.misses if s.ordered_scene else 0)))
             factory.sprites.clear()
         pygame.image.save(sheet,str(out/'atlas.png'))
         vplraw=assets.get_file('voxels.vpl')

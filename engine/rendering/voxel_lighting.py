@@ -46,7 +46,7 @@ class VoxelLighting:
     native565: bool=False
     native_remap: bool=False
     def __post_init__(self):
-        if self.raster not in ('splat','solid','fixed'): raise ValueError('Unknown raster mode')
+        if self.raster not in ('splat','solid','fixed','ordered'): raise ValueError('Unknown raster mode')
         if self.mode not in ('legacy','retail','corrected','custom','reference'): raise ValueError('Unknown lighting mode')
         if not isfinite(self.specular) or self.specular<1: raise ValueError('Specular must be >=1')
         for key in ('light','view'):
