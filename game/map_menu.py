@@ -193,7 +193,7 @@ class Lobby:
         skin.text(screen,'Enter: start  /  Esc: back',(415,708),14,MUTED,385)
 
 def choose_map(entries,edition,warnings=(),read_map=None,initial=None,assets=None):
-    view=View('ChronoStorm | Skirmish');skin=RetailSkin(assets)
+    view=View('OpenCRS | Skirmish');skin=RetailSkin(assets)
     lobby=Lobby(entries,edition,warnings,read_map,initial)
     pygame.key.start_text_input()
     try:

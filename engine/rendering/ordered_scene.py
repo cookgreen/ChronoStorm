@@ -13,6 +13,7 @@ from engine.rendering.native_camera import draw_matrix
 from engine.rendering.ordered_geometry import prepare
 from engine.rendering.ordered_voxel import Visibility
 from engine.rendering.ordered_commands import BufferedSection,apply_commands
+from engine.rendering.native_ordered import backend
 from engine.rendering.voxel_lighting import native_page
 from engine.rendering.fixed_voxel import shadow_column_points
 from parsers.voxel_pose import transform,limb_matrix,LEPTON_TO_MODEL,normal_transform,direction
@@ -77,9 +78,13 @@ class OrderedScene:
         self.parts=tuple((role,model,motion,read_sections(raw)) for (role,model,motion,_),raw in zip(parts,raw_parts))
         if len(self.parts)!=len(parts): raise ValueError('Missing ordered raw parts')
         self.vpl=vpl;self.turret_offset=turret_offset;self.shadow_index=shadow_index
+        self.shade_table=b''.join(vpl.sections) if vpl else bytes(range(256))
         self.cache=OrderedDict();self.bytes=0;self.hits=0;self.misses=0
         self.part_cache=OrderedDict();self.part_bytes=0;self.part_hits=0;self.part_misses=0
         self.compiled=tuple(tuple(BufferedSection(s) for s in sections) for _,_,_,sections in self.parts)
+        self.shadow_points={i:tuple(shadow_column_points(model.limbs[shadow_index]))
+                            for i,(role,model,_,_) in enumerate(self.parts)
+                            if role=='body' and 0<=shadow_index<len(model.limbs)}
         self.has_turret=any(role!='body' for role,*_ in self.parts)
         self.has_barrel=any(role=='barrel' for role,*_ in self.parts)
 
@@ -91,7 +96,7 @@ class OrderedScene:
         if key in self.cache:
             self.hits+=1;self.cache.move_to_end(key);return self.cache[key]
         self.misses+=1
-        target=Visibility();shadow=set()
+        target=Visibility();shadow=b''
         hull_camera=pose_camera(hull,gradient)
         for part,(role,model,motion,sections) in enumerate(self.parts):
             heading=hull if role=='body' else turret
@@ -113,31 +118,37 @@ class OrderedScene:
                         pages=flat_pages(kind,heading,count) if gradient==FLAT and normal==IDENTITY else articulated_pages(kind,heading,count,gradient,normal)
                     else: pages=bytes(256)
                     params,project=prepare(limb,matrix,camera,screen_offset=offset)
-                    streams.append(self.compiled[part][i].commands(params,pages,self.vpl.index if self.vpl else lambda color,page:color))
+                    streams.append(self.compiled[part][i].commands(params,pages,self.vpl.index if self.vpl else lambda color,page:color,self.shade_table))
                     if role=='body' and i==self.shadow_index:
-                        for point in shadow_column_points(limb):
+                        for point in self.shadow_points[part]:
                             x,y,_=project(point)
                             sx,sy=int(x+132),int(y+131)
                             for xx in (sx,sx+1):
                                 if not (0<=xx<256 and 0<=sy<256): raise ValueError('Ordered shadow outside buffer')
                                 mask.add(sy*256+xx)
-                mask=tuple(sorted(mask));cost=sum(s.itemsize*len(s) for s in streams)+len(mask)*2
+                mask=b''.join(pack('<H',p) for p in sorted(mask));cost=sum(s.itemsize*len(s) for s in streams)+len(mask)
                 if cost<=self.MAX_PART_BYTES:
                     self.part_cache[part_key]=(streams,mask,cost);self.part_bytes+=cost
                     while len(self.part_cache)>self.MAX_PARTS or self.part_bytes>self.MAX_PART_BYTES:
                         self.part_bytes-=self.part_cache.popitem(last=False)[1][2]
             for stream in streams: apply_commands(target,stream)
-            shadow.update(mask)
-        body=bytearray()
-        # Native-sized index buffer: C-level nonzero scan avoids 65K Python iterations.
-        import re
-        for match in re.finditer(rb'[^\x00]+',target.indices):
-            for address in range(match.start(),match.end()):
-                color=target.indices[address]
-                if not (0<address%256<255 and 0<address//256<255): raise ValueError('Ordered body touches buffer edge')
-                body.extend(pack('<HB',address,color))
+            # A single selected body limb owns the shadow. Its packed mask
+            # is immutable and shared by exact poses with different turrets.
+            if role=='body':shadow=mask
+        native=backend()
+        if native is not None:
+            body=native.compact(target.indices)
+        else:
+            body=bytearray()
+            # Native-sized index buffer: C-level nonzero scan avoids 65K Python iterations.
+            import re
+            for match in re.finditer(rb'[^\x00]+',target.indices):
+                for address in range(match.start(),match.end()):
+                    color=target.indices[address]
+                    if not (0<address%256<255 and 0<address//256<255): raise ValueError('Ordered body touches buffer edge')
+                    body.extend(pack('<HB',address,color))
         if not body: raise ValueError('Empty ordered pose')
-        pose=IndexedPose(bytes(body),b''.join(pack('<H',p) for p in sorted(shadow)))
+        pose=IndexedPose(bytes(body),shadow)
         if pose.size<=self.MAX_BYTES:
             self.cache[key]=pose;self.bytes+=pose.size
             while len(self.cache)>self.MAX_POSES or self.bytes>self.MAX_BYTES:
@@ -145,6 +156,14 @@ class OrderedScene:
         return pose
 
     def surface(self,pose,palette,size,anchor,shadow_enabled=True):
+        native=backend()
+        if native is not None:
+            # The default SDL 32-bit surface on little-endian hosts is BGRA.
+            # Matching its masks avoids per-blit format conversion for cached sprites.
+            import sys
+            bgra=sys.byteorder=='little'
+            rgba=native.rgba(pose,palette,size,anchor,shadow_enabled,bgra=bgra)
+            return pygame.image.frombytes(bytes(rgba),size,'BGRA' if bgra else 'RGBA')
         out=pygame.Surface(size,pygame.SRCALPHA)
         ox,oy=anchor
         def coords(a):

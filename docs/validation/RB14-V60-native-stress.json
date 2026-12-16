@@ -1,0 +1,72 @@
+{
+  "scope": "Headless actual Unit.draw, real clear TMP test arena and stock ramps; not full battle FPS",
+  "stress": [
+    {
+      "units": 200,
+      "frames": 8,
+      "cold_ms": 215.43060599992714,
+      "steady_median_ms": 4.436716999975943,
+      "steady_max_ms": 6.423326000003726,
+      "turn_median_ms": 34.11847150005087,
+      "turn_max_ms": 67.1586189998834,
+      "draw_calls": 3400,
+      "fallbacks": 0,
+      "indexed_hits": 0,
+      "indexed_misses": 1663,
+      "indexed_bytes": 1134449,
+      "surface_entries": 506,
+      "part_hits": 3755,
+      "part_misses": 1234,
+      "part_bytes": 3470756,
+      "distinct_initial_poses": 197,
+      "diverse": true
+    },
+    {
+      "units": 350,
+      "frames": 8,
+      "cold_ms": 184.34266200006277,
+      "steady_median_ms": 7.094706499970016,
+      "steady_max_ms": 7.698621000145067,
+      "turn_median_ms": 57.75527499997679,
+      "turn_max_ms": 71.68004200002542,
+      "draw_calls": 5950,
+      "fallbacks": 0,
+      "indexed_hits": 0,
+      "indexed_misses": 2742,
+      "indexed_bytes": 1139250,
+      "surface_entries": 506,
+      "part_hits": 6375,
+      "part_misses": 1851,
+      "part_bytes": 3470734,
+      "distinct_initial_poses": 331,
+      "diverse": true
+    },
+    {
+      "units": 500,
+      "frames": 8,
+      "cold_ms": 226.69732100007423,
+      "steady_median_ms": 10.972744500008957,
+      "steady_max_ms": 11.565866999944774,
+      "turn_median_ms": 87.61773250000715,
+      "turn_max_ms": 106.48892700010038,
+      "draw_calls": 8500,
+      "fallbacks": 0,
+      "indexed_hits": 0,
+      "indexed_misses": 3872,
+      "indexed_bytes": 1136094,
+      "surface_entries": 506,
+      "part_hits": 9153,
+      "part_misses": 2463,
+      "part_bytes": 3489552,
+      "distinct_initial_poses": 464,
+      "diverse": true
+    }
+  ],
+  "ramps": [],
+  "map_errors": [],
+  "native_backend": {
+    "enabled": true,
+    "reason": null
+  },
+  "passed": true
+}

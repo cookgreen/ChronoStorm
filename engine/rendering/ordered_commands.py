@@ -6,11 +6,13 @@ compositing separately flattened part images would not be equivalent.
 """
 from array import array
 from engine.rendering.ordered_voxel import BUFFER_FORWARD,BUFFER_REVERSE
+from engine.rendering.native_ordered import backend
 
 class BufferedSection:
     def __init__(self,section):
         self.section=section
         self.columns={}
+        self.native_columns={}
     def decoded(self,reverse):
         if reverse not in self.columns:
             w,h,d=self.section.size
@@ -25,10 +27,16 @@ class BufferedSection:
             self.columns[reverse]=tuple(columns)
         return self.columns[reverse]
 
-    def commands(self,p,pages,shade):
+    def commands(self,p,pages,shade,table=None):
         nx,ny,nz=p['sizes']
         if tuple(p['sizes'])!=self.section.size or p['entry'] not in (BUFFER_FORWARD,BUFFER_REVERSE):
             raise ValueError('Invalid buffered command parameters')
+        native=backend()
+        if native is not None and table is not None:
+            reverse=p['entry']==BUFFER_REVERSE
+            if reverse not in self.native_columns:
+                self.native_columns[reverse]=native.decode(self.section,reverse)
+            return native.commands(self.native_columns[reverse],p,pages,table)
         columns=self.decoded(p['entry']==BUFFER_REVERSE)
         xy=p['axis_xy'];zs=p['axis_z'];ox,oy=p['origin_xy'];oz=p['origin_z']
         base,dx,dy=p['column_steps']
@@ -54,11 +62,14 @@ class BufferedSection:
                     append(address|(color<<16)|(depth<<24))
         return out
 
-def apply_commands(target,commands,track=False):
+def apply_commands(target,commands,track=False,native_allowed=True):
     """Strict byte-depth acceptance; the neighbor store is unconditional."""
     if track:
         for word in commands: target.store(word&65535,(word>>16)&255,word>>24)
         return
+    native=backend() if native_allowed else None
+    if native is not None and isinstance(commands,array) and commands.typecode=='I':
+        native.replay(target,commands);return
     pixels=target.indices;depth=target.depth
     for word in commands:
         a=word&65535;z=word>>24

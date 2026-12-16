@@ -56,7 +56,7 @@ def run_stock_session(args, setup, engine_factory, lobby=stock_lobby):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='ChronoStorm Engine')
+    parser = argparse.ArgumentParser(description='OpenCRS Engine')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--map', dest='map_path', help='Load a loose MAP/MPR/YRM file')
     mode.add_argument('--skirmish', action='store_true', help='Play the asset-free skirmish prototype')
@@ -146,7 +146,7 @@ def main():
         run(settings,args.save_path)
     else:
         from engine.core import EngineCore
-        print("Initializing ChronoStorm Engine...")
+        print("Initializing OpenCRS Engine...")
         from game.world.stock_setup import StockSetup
         try:
             if args.load_stock:

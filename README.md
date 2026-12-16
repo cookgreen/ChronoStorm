@@ -2,17 +2,17 @@
 
 <img width="1200" alt="1e37eae0-f036-4f33-ae99-c09c120b6403" src="https://github.com/user-attachments/assets/b91e184a-fbae-43ab-b56c-5e96dd3c4428" />
 
-### Red Alert 2, rebuilt in Python.
+### OpenCRS · Open-source isometric RTS engine
 
-**An independent, open-source RTS engine for classic Command & Conquer gameplay and future modding.**
+**An independent, open-source RTS engine for classic-style gameplay and future modding.**
 
 [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-2.5%2B-408A48)](https://www.pygame.org/)
-[![Development](https://img.shields.io/badge/development-RB13%20Alpha-BF573D)](README_RB13.md)
+[![Development](https://img.shields.io/badge/development-RB14--V.60%20Alpha-BF573D)](README_RB13.md)
 [![CI](https://github.com/cookgreen/ChronoStorm/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/ChronoStorm/actions)
 
-[**Get the source**](https://github.com/cookgreen/ChronoStorm/archive/refs/heads/main.zip) · [**Playtest guide**](#quick-start) · [**Development videos**](https://www.youtube.com/@ckgndodocat) · [**Report a bug**](https://github.com/cookgreen/ChronoStorm/issues/new) · [简体中文](README.zh-CN.md)
+[**Windows player builds**](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml) · [**Playtest guide**](#quick-start) · [**Development videos**](https://www.youtube.com/@ckgndodocat) · [**Report a bug**](https://github.com/cookgreen/ChronoStorm/issues/new) · [简体中文](README.zh-CN.md)
 
 </div>
 
@@ -20,11 +20,11 @@
 
 *Actual ChronoStorm Windows playtest, 30 November 2026. An earlier build, shown with locally supplied original game assets; not a mock-up.*
 
-## What is ChronoStorm?
+## What is OpenCRS?
 
-ChronoStorm (超时空风暴) reimplements the engine behind **Command & Conquer: Red Alert 2**, from scratch in Python and Pygame. Yuri's Revenge compatibility is a development goal. Rather than patching the original executable, it builds an independent, readable RTS engine that loads original game resources and provides a foundation for future mods and original RTS games.
+OpenCRS (formerly ChronoStorm) is an independent isometric RTS engine with support for selected locally supplied Red Alert 2 resources. It is designed as an extensible platform for custom scenarios, mods and original RTS games. Further resource and gameplay compatibility remains a development goal.
 
-**You can already load a real RA2 map, build a base, harvest ore, produce units, fight an AI opponent, save your progress and reach a victory or defeat screen.** The source Alpha is intended for playtesters and contributors, not as a drop-in replacement for the original game.
+**You can already load a real RA2 map, build a base, harvest ore, produce units, fight an AI opponent, save your progress and reach a victory or defeat screen.** The Windows Alpha is intended for playtesters and contributors, not as a drop-in replacement for the original game.
 
 ## RB13 — from resource reader to playable RTS foundation
 
@@ -48,41 +48,15 @@ ChronoStorm (超时空风暴) reimplements the engine behind **Command & Conquer
 
 ## Quick start
 
-> **Source Alpha:** no standalone installer or GitHub Release is available yet. Download the source or clone the main branch. Original-resource mode requires your own legally acquired Red Alert 2 game files.
+Download the latest successful **OpenCRS-RB14-V60-Windows-x64** portable player from the [Windows build page](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml). GitHub may require sign-in to retrieve an Actions artifact.
 
-**1. Get the engine.**
+**Step 1 — Extract** the full archive to a writable folder. Keep the included files and directories together.
 
-```bash
-git clone https://github.com/cookgreen/ChronoStorm.git
-cd ChronoStorm
-python -m pip install -r requirements.txt
-```
+**Step 2 — Prepare the resources.** Copy your legally acquired `ra2.mix`, `language.mix` and `multi.mix` into the `assets/mix` folder next to the executable. Game resources are not distributed with OpenCRS.
 
-Python 3.11 or 3.12 is recommended (CI targets); local development has also used Python 3.13. Windows users may run `setup_windows.cmd` instead of the pip command.
+**Step 3 — Start playing.** Double-click `OpenCRS.exe`. Resources are detected automatically. If you did not copy them, choose your game installation when prompted, or select No to try the built-in asset-free prototype.
 
-**2. Point the engine at your RA2 installation.** The validated setup uses `ra2.mix`, `language.mix` and `multi.mix`. Keep those files locally, either in your game directory or in `assets/mix`.
-
-**3. Launch the main menu.**
-
-Windows:
-
-```cmd
-run.bat --assets "D:\RA2" --edition ra2
-```
-
-Linux / other Python environments (from the project directory):
-
-```bash
-python main.py --menu --assets "/path/to/RA2" --edition ra2
-```
-
-Select **Skirmish**, choose an original map, faction and AI difficulty, and start a battle. The campaign browser is for supported custom ChronoStorm missions; original numeric campaign scripts are not yet fully executable.
-
-**No original game files?** Try the asset-free prototype:
-
-```bash
-python main.py --skirmish --extended
-```
+Select **Skirmish**, choose a map, faction and AI difficulty, and start a battle. This is an Alpha; some features remain incomplete.
 
 ### Controls and troubleshooting
 
@@ -96,17 +70,11 @@ python main.py --skirmish --extended
 | Save | F5; restore from Load Game in the main menu |
 | Debug information | F3 |
 
-Check your installation with:
-
-```bash
-python -m tools.rb13_doctor --assets "/path/to/RA2" --edition ra2
-```
-
-For map selection, CLI launch, tests and deeper troubleshooting, see [RB13 setup and acceptance](README_RB13.md), [skirmish lobby documentation](docs/stock-lobby.md) and [retail asset validation](docs/retail-asset-validator.md).
+If startup fails, look for `OpenCRS-error.log` beside the executable and include the error text in a bug report. Keep `ordered_native.dll`, `_internal` and `data` in the same extracted directory.
 
 ## Current scope and roadmap
 
-RB13 is an ongoing development milestone. Our goal is a usable, extensible engine rather than a checklist of features.
+RB14-V.60 is the current development milestone. Earlier RB13 acceptance results remain historical. Our goal is a usable, extensible engine rather than a checklist of features.
 
 | Area | Status |
 | --- | --- |
@@ -121,13 +89,13 @@ The 97 catalog records are not 97 fully playtested maps. Some map resource depen
 
 [Development history](docs/development-history.md) · [Latest technical progress](docs/rb13-integration-performance.md) · [All commits](https://github.com/cookgreen/ChronoStorm/commits/main/)
 
-## Help build ChronoStorm
+## Help build OpenCRS
 
 The most useful contribution right now is **real playtesting**. Try a map, tell us what looks or behaves differently from RA2, and share reproducible issues. Format research, Python/Pygame optimization, UI work and documentation are welcome too.
 
 When reporting a bug, include:
 
-- Game edition and map name/reference, Python and Pygame versions.
+- Game edition, map name/reference, Windows build number and hardware.
 - Steps to reproduce, expected versus actual behavior, and traceback if any.
 - A screenshot or short recording; FPS / Update / Draw measurements for performance issues.
 
@@ -147,7 +115,11 @@ CI uses synthetic fixtures and is not proof of full retail compatibility. See [s
 
 ## License and original game assets
 
-ChronoStorm's own source code is licensed under the [MIT License](LICENSE). It is an independent fan-made project, not an official Electronic Arts product or a distribution of the original games. Game artwork, data, trademarks and audio are not covered by the project's MIT license. No original proprietary game archives are distributed with this source. Screenshots demonstrate the engine running with locally supplied assets.
+OpenCRS's own source code is licensed under the [MIT License](LICENSE). It is an independent fan-made project, not an official Electronic Arts product or a distribution of the original games. Game artwork, data, trademarks and audio are not covered by the project's MIT license. No original proprietary game archives are distributed with this source. Screenshots demonstrate the engine running with locally supplied assets.
 
 ### Voxel renderer (RB14-V.42 default promotion)
 Ordered RLE and measured house-color ramps are now the default. No local Rules.ini edits required. Legacy `ChronoStormVoxelRaster=splat` migrates to `ordered`; rectangular Splat drawing is removed. Solid/Fixed remain diagnostic choices; an unsupported ordered pose falls back to Fixed with a diagnostic. See [migration notes](docs/RB14-ordered-default.md).
+
+### RB14-V.55–V.60 native backend
+
+The Ordered RLE renderer now uses a colocated native module for decoding, projection, VPL lookup, byte-depth composition and sprite output. The Windows build includes and smoke-tests the DLL. See [validation and limitations](docs/RB14-V55-V60.md).

@@ -1,4 +1,4 @@
-name: ChronoStorm Windows Player Build
+name: OpenCRS Windows Player Build
 on:
   workflow_dispatch:
   push:
@@ -32,6 +32,9 @@ jobs:
         with:
           python-version: '3.12'
           architecture: 'x64'
+      - name: Compile native ordered backend
+        shell: pwsh
+        run: ./tools/build_native_windows.ps1
       - name: Run compatibility regression tests on Windows
         shell: pwsh
         run: |
@@ -65,6 +68,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Ordered terrain regression tests failed' }
           python -m unittest discover -s tests -p test_rb14_ordered_performance.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Ordered performance regression tests failed' }
+          python -c "from engine.rendering.native_ordered import backend; assert backend() is not None"
+          if ($LASTEXITCODE -ne 0) { throw 'Native DLL load failed' }
+          python -m unittest discover -s tests -p test_rb14_native_ordered.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Native ordered parity tests failed' }
       - name: Build portable player
         shell: pwsh
         run: ./build_windows.ps1
@@ -73,17 +80,17 @@ jobs:
         run: |
           $env:SDL_VIDEODRIVER = 'dummy'
           $env:SDL_AUDIODRIVER = 'dummy'
-          & ./dist/ChronoStorm/ChronoStorm.exe --self-test
+          & ./dist/OpenCRS/OpenCRS.exe --self-test
           if ($LASTEXITCODE -ne 0) { throw "Frozen smoke test failed: $LASTEXITCODE" }
-          & ./dist/ChronoStorm/ChronoStorm.exe --audit-maps --help
+          & ./dist/OpenCRS/OpenCRS.exe --audit-maps --help
           if ($LASTEXITCODE -ne 0) { throw 'Frozen audit CLI failed' }
-          foreach ($flag in @('--voxel-lab','--voxel-compare','--voxel-calibrate','--visual-baseline','--native-voxel-audit','--audit-voxel-rle','--ordered-voxel-preview','--ordered-runtime-audit','--ordered-scene-stress')) {
-            & ./dist/ChronoStorm/ChronoStorm.exe $flag --help
+          foreach ($flag in @('--voxel-lab','--voxel-compare','--voxel-calibrate','--visual-baseline','--native-voxel-audit','--audit-voxel-rle','--ordered-voxel-preview','--ordered-runtime-audit','--ordered-scene-stress','--ordered-backend-parity')) {
+            & ./dist/OpenCRS/OpenCRS.exe $flag --help
             if ($LASTEXITCODE -ne 0) { throw "Frozen voxel CLI failed: $flag" }
           }
       - name: Upload Windows player
         uses: actions/upload-artifact@v4
         with:
-          name: ChronoStorm-RB14-V-Windows-x64-${{ github.run_number }}
-          path: dist/ChronoStorm/
+          name: OpenCRS-RB14-V60-Windows-x64-${{ github.run_number }}
+          path: dist/OpenCRS/
           if-no-files-found: error

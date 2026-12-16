@@ -7,7 +7,7 @@ def run_menu(save_path):
     from game.skirmish_demo import run
     pygame.init()
     screen=pygame.display.set_mode((800,560))
-    pygame.display.set_caption('ChronoStorm | Main Menu')
+    pygame.display.set_caption('OpenCRS | Main Menu')
     clock=pygame.time.Clock()
     title=get_font('arial',46,bold=True)
     font=get_font('arial',24)

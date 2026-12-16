@@ -7,7 +7,7 @@ class Config:
             "window": {
                 "width": 1280,
                 "height": 720,
-                "title": "ChronoStorm Engine",
+                "title": "OpenCRS Engine",
                 "fps": 60
             },
             "debug": True

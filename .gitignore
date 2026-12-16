@@ -35,3 +35,11 @@ pip-delete-this-directory.txt
 
 #RA2/YR assets
 *.mix
+
+# Local native ordered build products
+engine/rendering/ordered_native.dll
+engine/rendering/libordered_native.so
+engine/rendering/libordered_native.dylib
+engine/rendering/*.obj
+engine/rendering/*.lib
+engine/rendering/*.exp

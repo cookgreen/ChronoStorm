@@ -61,7 +61,7 @@ class EngineCore:
         pygame.init()
         win_cfg=game_config.settings["window"]
         self.screen=pygame.display.set_mode((win_cfg["width"],win_cfg["height"]),pygame.FULLSCREEN)
-        pygame.display.set_caption("ChronoStorm | Original assets")
+        pygame.display.set_caption("OpenCRS | Original assets")
         self.clock=pygame.time.Clock()
         self.fps=win_cfg["fps"]
         self.running=True

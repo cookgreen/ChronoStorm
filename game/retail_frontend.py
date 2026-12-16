@@ -280,12 +280,12 @@ def run_frontend(args,initial,engine_factory):
         entries,warnings=discover_maps(assets,args.assets,args.edition)
         while True:
             missions=discover_missions(args.campaign_dir)
-            action=choose_page(MainMenu(args.edition,Path(args.stock_save_path).is_file(),notice),assets,'ChronoStorm | Main menu')
+            action=choose_page(MainMenu(args.edition,Path(args.stock_save_path).is_file(),notice),assets,'OpenCRS | Main menu')
             notice=''
             if action=='quit':return
             try:
                 if action=='options':
-                    setting=choose_page(OptionsMenu(initial),assets,'ChronoStorm | Options')
+                    setting=choose_page(OptionsMenu(initial),assets,'OpenCRS | Options')
                     if setting=='demo':run_menu(args.save_path)
                     elif isinstance(setting,StockSetup):
                         initial=setting
@@ -295,7 +295,7 @@ def run_frontend(args,initial,engine_factory):
                             notice='Defaults saved.' 
                 elif action=='campaign':
                     while True:
-                        mission=choose_page(CampaignMenu(missions,args.campaign_dir,args.edition),assets,'ChronoStorm | Campaign')
+                        mission=choose_page(CampaignMenu(missions,args.campaign_dir,args.edition),assets,'OpenCRS | Campaign')
                         if not isinstance(mission,Mission):break
                         args.map_path=mission.path;args.stock_skirmish=False;args.load_stock=None
                         run_stock_session(args,initial,engine_factory,lobby=lambda *_:None)

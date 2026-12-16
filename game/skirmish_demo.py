@@ -92,7 +92,7 @@ def create_match(settings=MatchSettings()):
 def run(settings=MatchSettings(), save_path='saves/skirmish.json'):
     pygame.init()
     screen = pygame.display.set_mode((1280,800))
-    pygame.display.set_caption('ChronoStorm - Stage 08 Skirmish')
+    pygame.display.set_caption('OpenCRS | Skirmish')
     clock = pygame.time.Clock()
     font = get_font('arial',18)
     large = get_font('arial',48,bold=True)

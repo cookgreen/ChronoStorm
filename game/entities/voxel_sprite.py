@@ -114,7 +114,8 @@ class VoxelSprite:
                 except ValueError as exc: raise ValueError('VXL/HVA limb mismatch: '+role+' ('+str(exc)+')') from exc
             self.parts.append((role,model,motion,surface_points(model)))
             self.raw_parts.append(pair[0])
-        self.palette=palette or self.parts[0][1].palette
+        self.palette=tuple(tuple(c) for c in (palette or self.parts[0][1].palette))
+        self.palette_cache=OrderedDict()
         self.vpl=vpl
         self.lighting=lighting or VoxelLighting()
         self.turret_offset=turret_offset
@@ -158,10 +159,18 @@ class VoxelSprite:
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
-        palette=(scene_palette(tuple(tuple(c[:3]) for c in self.palette),light_profile) if self.lighting.native565 and light_profile is not None else
-                 combined_palette(tuple(tuple(c[:3]) for c in self.palette),factors) if self.lighting.native565 else
-                 rgb565_palette(self.palette,factors) if self.lighting.rgb565 else
-                 lit_palette(self.palette,factors) if factors!=(256,256,256) else self.palette)
+        # Palette is immutable for this sprite; exact lighting inputs form a
+        # small independent cache shared across all hull/turret poses.
+        palette_key=(self.lighting,factors,light_profile)
+        if palette_key in self.palette_cache:
+            palette=self.palette_cache[palette_key];self.palette_cache.move_to_end(palette_key)
+        else:
+            palette=(scene_palette(tuple(c[:3] for c in self.palette),light_profile) if self.lighting.native565 and light_profile is not None else
+                     combined_palette(tuple(c[:3] for c in self.palette),factors) if self.lighting.native565 else
+                     rgb565_palette(self.palette,factors) if self.lighting.rgb565 else
+                     lit_palette(self.palette,factors) if factors!=(256,256,256) else self.palette)
+            self.palette_cache[palette_key]=palette
+            if len(self.palette_cache)>64:self.palette_cache.popitem(last=False)
         if raster=='ordered':
             try:
                 if self.ordered_scene is None:

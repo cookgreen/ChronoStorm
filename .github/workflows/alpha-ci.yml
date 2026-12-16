@@ -23,8 +23,11 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: sudo apt-get update && sudo apt-get install -y liblzo2-2
       - run: python -m pip install -r requirements.txt
+      - run: cc -O3 -Wall -Wextra -Werror -std=c99 -fPIC -shared engine/rendering/native_ordered.c -o engine/rendering/libordered_native.so
+      - run: python -c "from engine.rendering.native_ordered import backend; assert backend() is not None"
       - run: python -m compileall -q game engine parsers tools data main.py
       - run: python -m unittest discover -s tests -v
+      - run: OPENCRS_ORDERED_NATIVE=0 python -m unittest discover -s tests -p "test_rb14_ordered*.py" -v
       - run: python -m unittest discover -s tests -p test_skirmish_integration.py -v
       - run: python -m tools.benchmark_skirmish --steps 2400 --screenshot skirmish.png | tee benchmark.json
         # Synthetic regression only; not retail-asset acceptance.

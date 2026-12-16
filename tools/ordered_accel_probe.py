@@ -21,7 +21,7 @@ def main(argv=None):
         py=[];native=[]
         for _ in range(20):
             v=Visibility();w=Visibility()
-            t=perf_counter();apply_commands(v,words);py.append((perf_counter()-t)*1000)
+            t=perf_counter();apply_commands(v,words,native_allowed=False);py.append((perf_counter()-t)*1000)
             pix=(ctypes.c_uint8*65536).from_buffer(w.indices);dep=(ctypes.c_uint8*65536).from_buffer(w.depth)
             t=perf_counter();fn(pix,dep,buf,n);native.append((perf_counter()-t)*1000)
             if (v.indices,v.depth)!=(w.indices,w.depth):raise ValueError('Native replay mismatch')

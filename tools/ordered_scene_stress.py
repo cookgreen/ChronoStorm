@@ -21,6 +21,7 @@ def main(argv=None):
     if not all(1<=n<=500 for n in a.counts) or not 2<=a.frames<=64: p.error('counts 1..500; frames 2..64')
     os.environ.setdefault('SDL_VIDEODRIVER','dummy');os.environ.setdefault('SDL_AUDIODRIVER','dummy')
     import pygame
+    from engine.rendering.native_ordered import status
     from engine.asset_manager import AssetManager
     from engine.resource_layout import mount_install
     from engine.rendering.map_lighting import MapLighting
@@ -33,7 +34,7 @@ def main(argv=None):
     from parsers.map_parser import MapData
     pygame.init();pygame.display.set_mode((1,1));assets=AssetManager()
     out=Path(a.output);out.mkdir(parents=True,exist_ok=True)
-    report=dict(scope='Headless actual Unit.draw, real clear TMP test arena and stock ramps; not full battle FPS',stress=[],ramps=[],map_errors=[])
+    report=dict(scope='Headless actual Unit.draw, real clear TMP test arena and stock ramps; not full battle FPS',stress=[],ramps=[],map_errors=[],native_backend=status())
     try:
         mount_install(assets,a.assets,'ra2')
         reg=TypeRegistry.load(assets,loose_dir=a.assets)

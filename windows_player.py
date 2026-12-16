@@ -20,7 +20,7 @@ def choose_args():
                 return ["--menu", "--assets", str(folder), "--edition", "ra2"]
         while True:
             choice = messagebox.askyesnocancel(
-                "ChronoStorm Alpha",
+                "OpenCRS Alpha",
                 "Select your own Red Alert 2 installation?\n\nYes: select the folder containing ra2.mix.\nNo: play the built-in prototype without original assets.\nCancel: exit.",
                 parent=root)
             if choice is None:
@@ -47,9 +47,17 @@ def self_test():
     import xml.etree.ElementTree as ET
     from hashlib import sha256
     assert sha256((ROOT / "crs-logo.png").read_bytes()).hexdigest() == "c2e5d734a206870e78f1a389bb595ff39e02c1b668c807eae9356639620fb982"
-    assert (ROOT / "ChronoStorm.ico").is_file()
+    assert (ROOT / "OpenCRS.ico").is_file()
     assert (ROOT / "data" / "sidebar_sov.py").is_file()
     ET.parse(ROOT / "data" / "sidebar_sov.xml")
+    from engine.rendering.native_ordered import backend
+    from engine.rendering.ordered_voxel import Visibility
+    from array import array
+    native=backend()
+    assert native is not None, "Native ordered DLL is missing or failed to load"
+    probe=Visibility()
+    native.replay(probe,array('I',[100|(42<<16)|(90<<24)]))
+    assert probe.indices[100:102]==b'**' and probe.depth[100:102]==b'ZZ'
     pygame.display.init()
     pygame.display.set_mode((64, 64))
     # Reproduce the Windows registry TypeError reported by a player.
@@ -68,7 +76,7 @@ def self_test():
                 assert font_manager._system_fonts_failed
     finally:
         pygame.quit()
-    print("ChronoStorm packaged runtime and font crash regression passed.")
+    print("OpenCRS packaged runtime and font crash regression passed.")
 
 def run():
     os.chdir(ROOT)
@@ -78,6 +86,9 @@ def run():
     if sys.argv[1:2] == ['--audit-maps']:
         from tools.map_compatibility_audit import main as audit_maps
         raise SystemExit(audit_maps(sys.argv[2:]))
+    if sys.argv[1:2] == ['--ordered-backend-parity']:
+        from tools.ordered_backend_parity import main as parity
+        raise SystemExit(parity(sys.argv[2:]))
     if sys.argv[1:2] == ['--ordered-scene-stress']:
         from tools.ordered_scene_stress import main as scene_stress
         raise SystemExit(scene_stress(sys.argv[2:]))
@@ -117,7 +128,7 @@ if __name__ == "__main__":
     try:
         run()
     except Exception:
-        log = ROOT / "ChronoStorm-error.log"
+        log = ROOT / "OpenCRS-error.log"
         try:
             log.write_text(traceback.format_exc(), encoding="utf-8")
         except OSError:
@@ -125,7 +136,7 @@ if __name__ == "__main__":
         traceback.print_exc()
         try:
             from tkinter import messagebox
-            messagebox.showerror("ChronoStorm error", "Startup failed. See ChronoStorm-error.log next to the executable.")
+            messagebox.showerror("OpenCRS error", "Startup failed. See OpenCRS-error.log next to the executable.")
         except Exception:
             pass
         raise SystemExit(1)
