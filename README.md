@@ -9,7 +9,7 @@
 [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-2.5%2B-408A48)](https://www.pygame.org/)
-[![Development](https://img.shields.io/badge/development-RB14--V.66%20Alpha-BF573D)](README_RB13.md)
+[![Development](https://img.shields.io/badge/development-RB14--V.72%20Alpha-BF573D)](README_RB13.md)
 [![CI](https://github.com/cookgreen/ChronoStorm/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/ChronoStorm/actions)
 
 [**Windows player builds**](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml) · [**Playtest guide**](#quick-start) · [**Development videos**](https://www.youtube.com/@ckgndodocat) · [**Report a bug**](https://github.com/cookgreen/ChronoStorm/issues/new) · [简体中文](README.zh-CN.md)
@@ -48,7 +48,7 @@ OpenCRS (formerly ChronoStorm) is an independent isometric RTS engine with suppo
 
 ## Quick start
 
-Download the latest successful **OpenCRS-RB14-V66-Windows-x64** portable player from the [Windows build page](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml). GitHub may require sign-in to retrieve an Actions artifact.
+Download the latest successful **OpenCRS-RB14-V72-Windows-x64** portable player from the [Windows build page](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml). GitHub may require sign-in to retrieve an Actions artifact.
 
 **Step 1 — Extract** the full archive to a writable folder. Keep the included files and directories together.
 
@@ -74,7 +74,7 @@ If startup fails, look for `OpenCRS-error.log` beside the executable and include
 
 ## Current scope and roadmap
 
-RB14-V.66 is the current development milestone. Earlier RB13 acceptance results remain historical. Our goal is a usable, extensible engine rather than a checklist of features.
+RB14-V.72 is the current development milestone. Earlier RB13 acceptance results remain historical. Our goal is a usable, extensible engine rather than a checklist of features.
 
 | Area | Status |
 | --- | --- |
@@ -127,3 +127,7 @@ The Ordered RLE renderer now uses a colocated native module for decoding, projec
 ### RB14-V.61–V.66 dynamic rendering
 
 Exact shared hull depth snapshots, offset-preserving geometry preparation, batched native replay, bounded pose caches and reduced-copy surfaces. See [validation and limitations](docs/RB14-V61-V66.md).
+
+### RB14-V.67–V.72 frame scheduling
+
+Exact frame-local native rendering jobs, bounded parallel chunks, viewport culling, and 1000-unit stress. See [V.72 validation and limitations](docs/RB14-V67-V72.md).

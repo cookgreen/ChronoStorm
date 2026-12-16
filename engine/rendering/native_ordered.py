@@ -35,11 +35,12 @@ class Backend:
             'ordered_compact':([P,P],C.c_int),
             'ordered_snapshot':([P,P,N,P,N],C.c_int),
             'ordered_merge':([P,N,P,P,N,P,N],C.c_int),
+            'ordered_render_jobs':([P,N],None),
             'ordered_rgba':([P,N,P,N,P,P,C.c_int32,C.c_int32,C.c_int32,C.c_int32],C.c_int),
         }
         for name,(args,result) in signatures.items():
             fn=getattr(self.lib,name);fn.argtypes=args;fn.restype=result
-        if self.lib.ordered_abi()!=3: raise ValueError('Native ordered ABI mismatch')
+        if self.lib.ordered_abi()!=4: raise ValueError('Native ordered ABI mismatch')
 
     def decode(self,section,reverse):
         w,h,d=section.size;cols=w*h
@@ -129,3 +130,45 @@ def status():
     if os.environ.get('OPENCRS_ORDERED_NATIVE','1')=='0': return dict(enabled=False,reason='disabled')
     native,error=_load()
     return dict(enabled=native is not None,reason=error)
+
+class RenderJob(C.Structure):
+    _fields_=[('base',C.c_char_p),('baselen',N),('streams',P),('counts',P),('count',N),
+              ('body',P),('capacity',N),('shadow',C.c_char_p),('slen',N),('palette',C.c_char_p),('rgba',P),
+              ('w',C.c_int32),('h',C.c_int32),('ox',C.c_int32),('oy',C.c_int32),
+              ('merge',C.c_int32),('result',C.c_int32)]
+
+class PreparedRender:
+    """Owns every buffer throughout the batch, even after LRU eviction."""
+    __slots__=('plan','body','shadow','rgba','owners','descriptor')
+    def __init__(self,native,plan,palette,size,anchor,shadow_enabled):
+        from engine.rendering.ordered_scene import IndexedPose
+        self.plan=plan
+        if isinstance(plan,IndexedPose):
+            body=plan.body;ptrs=counts=None;count=0;base=b'';merge=0;shadow=plan.shadow
+            body_ptr=C.cast(body,P).value
+        else:
+            streams,base,shadow=plan
+            ptrs,counts,total=native._stream_args(streams)
+            count=len(streams);merge=1
+            body=bytearray(3*max(1,min(65536,2*total+len(base)//4)))
+            body_ptr=C.addressof(C.c_char.from_buffer(body))
+        self.body=body;self.shadow=shadow
+        self.rgba=bytearray(size[0]*size[1]*4)
+        rgb=_packed_palette(palette,True)
+        if len(rgb)!=768:raise ValueError('Invalid native palette')
+        shadow_out=shadow if shadow_enabled else b''
+        self.owners=(ptrs,counts)
+        self.descriptor=RenderJob(base,len(base),C.addressof(ptrs) if ptrs is not None else None,
+             C.addressof(counts) if counts is not None else None,count,body_ptr,len(body),
+             shadow_out,len(shadow_out),rgb,C.addressof(C.c_char.from_buffer(self.rgba)),*size,*anchor,merge,-1)
+
+    def finish(self,n):
+        from engine.rendering.ordered_scene import IndexedPose
+        if n<=0:raise ValueError('Ordered batched render failed')
+        return (self.plan if isinstance(self.plan,IndexedPose) else IndexedPose(bytes(self.body[:n]),self.shadow),self.rgba)
+
+def render_jobs(native,jobs):
+    """One foreign call per chunk, releasing GIL through ctypes.CDLL."""
+    arr=(RenderJob*len(jobs))(*(j.descriptor for j in jobs))
+    native.lib.ordered_render_jobs(arr,len(arr))
+    return tuple(j.result for j in arr)

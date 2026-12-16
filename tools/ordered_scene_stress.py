@@ -17,11 +17,15 @@ def main(argv=None):
     p.add_argument('--seed',type=int,default=49)
     p.add_argument('--diverse',action='store_true',help='Use all 32 headings and independent turret headings')
     p.add_argument('--no-ramps',action='store_true')
+    p.add_argument('--workers',type=int,default=4)
+    p.add_argument('--mixed',action='store_true',help='Mix VXL and SHP units')
+    p.add_argument('--viewport',nargs=2,type=int,help='Limit viewport, including offscreen units')
     a=p.parse_args(argv)
-    if not all(1<=n<=500 for n in a.counts) or not 2<=a.frames<=64: p.error('counts 1..500; frames 2..64')
+    if not all(1<=n<=1000 for n in a.counts) or not 2<=a.frames<=64: p.error('counts 1..1000; frames 2..64')
     os.environ.setdefault('SDL_VIDEODRIVER','dummy');os.environ.setdefault('SDL_AUDIODRIVER','dummy')
     import pygame
     from engine.rendering.native_ordered import status
+    from engine.rendering.voxel_batch import VoxelBatch
     from engine.asset_manager import AssetManager
     from engine.resource_layout import mount_install
     from engine.rendering.map_lighting import MapLighting
@@ -48,21 +52,23 @@ def main(argv=None):
             w=IsometricMap(size,size,None);w.attach_terrain(flat_terrain(atlas,size),atlas)
             w.environment=MapLighting.from_map(None,reg.rules)
             # Large viewport includes every unit, no artificial benefit from culling.
-            viewport=(size*60+160,size*30+160)
+            viewport=tuple(a.viewport) if a.viewport else (size*60+160,size*30+160)
             surface=pygame.Surface(viewport);w.offset_x=viewport[0]//2;w.offset_y=80
             background=surface.copy();w.draw_terrain(background)
             units=[]
             for i in range(count):
-                uid=('MTNK','HTNK','APOC','HTK')[i%4]
+                uid=(('MTNK','HTNK','APOC','HTK','E1','E2') if a.mixed else ('MTNK','HTNK','APOC','HTK'))[i%(6 if a.mixed else 4)]
                 u=factory.create(uid,2+2*(i%side),2+2*(i//side),'Allied' if i%2==0 else 'Soviet')
                 u.hull_heading=rng.randrange(32) if a.diverse else (i%8)*4
                 u.turret_heading=rng.randrange(32) if a.diverse else u.hull_heading
                 units.append(u)
             units.sort(key=lambda u:sum(u.movement.cell))
-            sprites=list({id(u.shp):u.shp for u in units}.values())
+            sprites=list({id(u.shp):u.shp for u in units if hasattr(u.shp,'ordered_fallbacks')}.values())
+            batch=VoxelBatch(a.workers)
             def frame():
                 surface.blit(background,(0,0));t=perf_counter()
-                for u in units: u.draw(surface,w)
+                prepared=batch.prepare(units,surface,w)
+                for u in units: u.draw(surface,w,prepared.get(id(u)))
                 return (perf_counter()-t)*1000
             cold=frame();steady=[frame() for _ in range(a.frames)]
             turn=[]
@@ -85,7 +91,8 @@ def main(argv=None):
                      geometry_misses=sum(getattr(s.ordered_scene,'geometry_misses',0) for s in sprites if s.ordered_scene),
                      turn_first_ms=turn[0],turn_last_ms=turn[-1],
                      turn_first_half_median_ms=median(turn[:len(turn)//2]),turn_second_half_median_ms=median(turn[len(turn)//2:]),
-                     distinct_initial_poses=len({(id(u.shp),u.hull_heading,u.turret_heading) for u in units}),diverse=a.diverse)
+                     distinct_initial_poses=len({(id(u.shp),u.hull_heading,u.turret_heading) for u in units}),diverse=a.diverse,
+                     mixed=a.mixed,viewport=viewport,batch=dict(batch.stats))
             report['stress'].append(row)
             pygame.image.save(surface,str(out/f'formation-{count}.png'))
         seen=set()

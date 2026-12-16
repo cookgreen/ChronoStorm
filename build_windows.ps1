@@ -32,7 +32,7 @@ Copy-Item -LiteralPath $logo -Destination (Join-Path $out 'crs-logo.png')
 Copy-Item -LiteralPath $icon -Destination (Join-Path $out 'OpenCRS.ico')
 if ((Get-FileHash -LiteralPath (Join-Path $out 'crs-logo.png') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedLogoHash) { throw 'Packaged logo integrity check failed' }
 @'
-OpenCRS RB14-V.66 Alpha - Windows x64 portable player
+OpenCRS RB14-V.72 Alpha - Windows x64 portable player
 
 1. Extract the entire ZIP into a writable folder.
 2. Copy your legally acquired ra2.mix, language.mix and multi.mix into assets/mix.

@@ -74,6 +74,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native ordered parity tests failed' }
           python -m unittest discover -s tests -p test_rb14_v66_dynamic.py -v
           if ($LASTEXITCODE -ne 0) { throw 'V66 exact dynamic composition regression failed' }
+          python -m unittest discover -s tests -p test_rb14_v72_batch.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'V72 native job regression failed' }
       - name: Build portable player
         shell: pwsh
         run: ./build_windows.ps1
@@ -93,6 +95,6 @@ jobs:
       - name: Upload Windows player
         uses: actions/upload-artifact@v4
         with:
-          name: OpenCRS-RB14-V66-Windows-x64-${{ github.run_number }}
+          name: OpenCRS-RB14-V72-Windows-x64-${{ github.run_number }}
           path: dist/OpenCRS/
           if-no-files-found: error

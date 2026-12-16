@@ -97,7 +97,7 @@ class HeadingFrames(Sequence):
 
 class VoxelSprite:
     """Stable world-sized canvas and shared body/turret/barrel depth buffer."""
-    CACHE_BYTES=8*1024*1024
+    CACHE_BYTES=16*1024*1024
 
     def __init__(self, vxl, hva, palette=None, turret=None, barrel=None, turret_offset=0, vpl=None, lighting=None, shadow_index=0):
         self.parts=[]
@@ -149,7 +149,7 @@ class VoxelSprite:
         return image.get_rect(topleft=(round(position[0]-self.ground_anchor[0]),
                                        round(position[1]-self.ground_anchor[1])))
 
-    def image(self, frame, hull, turret, elevation=0, *, factors=(256,256,256), shadow_enabled=True, raster=None, gradient=(0,0), light_profile=None):
+    def image_spec(self, frame, hull, turret, elevation=0, *, factors=(256,256,256), shadow_enabled=True, raster=None, gradient=(0,0), light_profile=None):
         raster=resolve_raster(raster if raster is not None else self.lighting.raster)
         gradient=tuple(gradient) if raster=='ordered' else (0,0)
         if len(gradient)!=2 or any(type(v) is not int or abs(v)>4 for v in gradient): raise ValueError('Invalid slope gradient')
@@ -161,9 +161,9 @@ class VoxelSprite:
             if not self.has_barrel:elevation=0
         frame_key=tuple(frame%m.frames if m else 0 for _,_,m,_ in self.parts)
         key=(frame_key,hull,turret,elevation,self.lighting,factors,shadow_enabled,raster,gradient,light_profile)
-        if key in self.cache:
-            self.cache.move_to_end(key)
-            return self.cache[key]
+        return key,(frame,hull,turret,elevation)
+
+    def _palette(self,factors,light_profile):
         # Palette is immutable for this sprite; exact lighting inputs form a
         # small independent cache shared across all hull/turret poses.
         palette_key=(self.lighting,factors,light_profile)
@@ -176,20 +176,56 @@ class VoxelSprite:
                      lit_palette(self.palette,factors) if factors!=(256,256,256) else self.palette)
             self.palette_cache[palette_key]=palette
             if len(self.palette_cache)>64:self.palette_cache.popitem(last=False)
+        return palette
+
+    def _scene(self):
+        if self.ordered_scene is None:
+            from engine.rendering.ordered_scene import OrderedScene
+            self.ordered_scene=OrderedScene(self.parts,self.raw_parts,self.vpl,self.turret_offset,self.shadow_index)
+        return self.ordered_scene
+
+    def _remember(self,key,result):
+        self.cache[key]=result
+        self.cache.move_to_end(key)
+        if len(self.cache)>self.cache_limit:self.cache.popitem(last=False)
+        return result
+
+    def cached_image(self,key):
+        image=self.cache.get(key)
+        if image is not None:self.cache.move_to_end(key)
+        return image
+
+    def plan_ordered_pixels(self,spec,native):
+        """Gather mutable cache state on the main thread before native jobs."""
+        from engine.rendering.native_ordered import PreparedRender
+        key,(frame,hull,turret,elevation)=spec
+        _,_,_,_,_,factors,shadow_enabled,raster,gradient,profile=key
+        if raster!='ordered':raise ValueError('Not an ordered pose')
+        palette=self._palette(factors,profile)
+        scene=self._scene()
+        pose_key,plan=scene.prepare_pose(frame,hull,turret,elevation,gradient)
+        return pose_key,PreparedRender(native,plan,palette,self.canvas_size,self.ground_anchor,shadow_enabled)
+
+    def finish_pixels(self,spec,pixels):
+        # SDL and surface LRU are owned by the caller's main thread.
+        return self._remember(spec[0],pygame.image.frombuffer(pixels,self.canvas_size,'BGRA'))
+
+    def image(self, frame, hull, turret, elevation=0, *, factors=(256,256,256), shadow_enabled=True, raster=None, gradient=(0,0), light_profile=None):
+        key,(frame,hull,turret,elevation)=self.image_spec(frame,hull,turret,elevation,factors=factors,shadow_enabled=shadow_enabled,raster=raster,gradient=gradient,light_profile=light_profile)
+        _,_,_,_,_,factors,shadow_enabled,raster,gradient,light_profile=key
+        cached=self.cached_image(key)
+        if cached is not None:return cached
+        palette=self._palette(factors,light_profile)
         if raster=='ordered':
             try:
-                if self.ordered_scene is None:
-                    from engine.rendering.ordered_scene import OrderedScene
-                    self.ordered_scene=OrderedScene(self.parts,self.raw_parts,self.vpl,self.turret_offset,self.shadow_index)
-                pose=self.ordered_scene.pose(frame,hull,turret,elevation,gradient)
-                result=self.ordered_scene.surface(pose,palette,self.canvas_size,self.ground_anchor,shadow_enabled)
+                scene=self._scene()
+                pose=scene.pose(frame,hull,turret,elevation,gradient)
+                result=scene.surface(pose,palette,self.canvas_size,self.ground_anchor,shadow_enabled)
             except ValueError as exc:
                 self.ordered_fallbacks+=1
                 self.ordered_last_error=str(exc)
                 result=self.image(frame,hull,turret,elevation,factors=factors,shadow_enabled=shadow_enabled,raster='fixed',light_profile=light_profile)
-            self.cache[key]=result
-            if len(self.cache)>self.cache_limit: self.cache.popitem(last=False)
-            return result
+            return self._remember(key,result)
         width,height=self.canvas_size
         ox,oy=self.ground_anchor
         out=pygame.Surface(self.canvas_size,pygame.SRCALPHA)

@@ -72,8 +72,8 @@ class IndexedPose:
     def size(self): return len(self.body)+len(self.shadow)
 
 class OrderedScene:
-    MAX_BYTES=2*1024*1024
-    MAX_POSES=1024
+    MAX_BYTES=6*1024*1024
+    MAX_POSES=2048
     MAX_PART_BYTES=4*1024*1024
     MAX_PARTS=2112
     MAX_BODY_PARTS=64
@@ -161,10 +161,10 @@ class OrderedScene:
                 if body:self.body_bytes-=removed
         return result
 
-    def pose(self,frame,hull,turret,elevation,gradient=FLAT):
+    def prepare_pose(self,frame,hull,turret,elevation,gradient=FLAT):
         key=self.pose_key(frame,hull,turret,elevation,gradient)
         if key in self.cache:
-            self.hits+=1;self.cache.move_to_end(key);return self.cache[key]
+            self.hits+=1;self.cache.move_to_end(key);return key,self.cache[key]
         self.misses+=1
         hull%=32;turret%=32;gradient=tuple(gradient)
         shadow=b'';base=b'';streams=[]
@@ -174,6 +174,21 @@ class OrderedScene:
             commands,mask,_,state=self._part(part,frame,hull if body_part else turret,elevation,gradient,(0,0,0) if body_part else offset)
             streams.extend(commands)
             if body_part:shadow=mask;base=state
+        return key,(streams,base,shadow)
+
+    def remember_pose(self,key,pose):
+        if pose.size<=self.MAX_BYTES:
+            old=self.cache.pop(key,None)
+            if old is not None:self.bytes-=old.size
+            self.cache[key]=pose;self.bytes+=pose.size
+            while len(self.cache)>self.MAX_POSES or self.bytes>self.MAX_BYTES:
+                self.bytes-=self.cache.popitem(last=False)[1].size
+        return pose
+
+    def pose(self,frame,hull,turret,elevation,gradient=FLAT):
+        key,prepared=self.prepare_pose(frame,hull,turret,elevation,gradient)
+        if isinstance(prepared,IndexedPose):return prepared
+        streams,base,shadow=prepared
         native=backend()
         if native is not None:
             body=native.merge(streams,base)
@@ -190,12 +205,7 @@ class OrderedScene:
                     if not (0<address%256<255 and 0<address//256<255):raise ValueError('Ordered body touches buffer edge')
                     body.extend(pack('<HB',address,color))
         if not body: raise ValueError('Empty ordered pose')
-        pose=IndexedPose(bytes(body),shadow)
-        if pose.size<=self.MAX_BYTES:
-            self.cache[key]=pose;self.bytes+=pose.size
-            while len(self.cache)>self.MAX_POSES or self.bytes>self.MAX_BYTES:
-                self.bytes-=self.cache.popitem(last=False)[1].size
-        return pose
+        return self.remember_pose(key,IndexedPose(bytes(body),shadow))
 
     def surface(self,pose,palette,size,anchor,shadow_enabled=True):
         native=backend()

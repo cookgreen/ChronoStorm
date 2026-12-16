@@ -237,24 +237,50 @@ class Unit:
         image = self.sprite_image(map_system,shadow_enabled=False)
         return body_pixel_at(image, self._art_rect(image,map_system,(x,y)), pos)
 
-    def draw(self, surface, map_system):
-        if not self.shp.frames:
-            return
+    def _voxel_draw_args(self,map_system):
+        category=getattr(self.unit_type,'category','vehicle')
+        height=map_system.unit_height(self)
+        factors=map_system.light_factors(self.grid_x,self.grid_y,height,category)
+        gradient=getattr(map_system,'vehicle_gradient',lambda u:(0,0))(self)
+        profile=getattr(map_system,'light_profile',lambda *a:None)(self.grid_x,self.grid_y,height,category) if self.shp.lighting.native565 else None
+        args=(int(self.voxel_time*15),round(self.hull_heading)%32,round(self.turret_heading)%32,self.barrel_elevation)
+        return args,dict(factors=factors,gradient=gradient,light_profile=profile)
+
+    def prepare_voxel_draw(self,viewport,map_system):
+        """Only visible voxels with full lighting inputs are eligible for batching."""
+        from game.entities.voxel_sprite import VoxelSprite
+        if not isinstance(self.shp,VoxelSprite) or not hasattr(map_system,'light_factors'):
+            return None
         x,y=self.screen_position(map_system)
-        # Voxel canvases all have the same dimensions. Cull before CPU rasterization.
-        probe=self.sprite_probe()
-        bounds=self._art_rect(probe,map_system,(x,y))
-        if not surface.get_rect().colliderect(bounds.inflate(48,32)):
+        bounds=self.shp.rect_at(self.shp.bounds_probe,(x,y))
+        if not viewport.colliderect(bounds.inflate(48,32)):
+            return False
+        args,kwargs=self._voxel_draw_args(map_system)
+        return (x,y,args,kwargs)
+
+    def draw(self, surface, map_system, prepared=None):
+        if prepared is False or not self.shp.frames:
             return
         from game.entities.voxel_sprite import VoxelSprite
         category=getattr(self.unit_type,'category','vehicle')
-        if isinstance(self.shp,VoxelSprite) and hasattr(map_system,'light_factors'):
-            height=map_system.unit_height(self)
-            factors=map_system.light_factors(self.grid_x,self.grid_y,height,category)
-            gradient=getattr(map_system,'vehicle_gradient',lambda u:(0,0))(self)
-            profile=getattr(map_system,'light_profile',lambda *a:None)(self.grid_x,self.grid_y,height,category) if self.shp.lighting.native565 else None
-            frame=int(self.voxel_time*15);h=round(self.hull_heading)%32;t=round(self.turret_heading)%32
-            image=self.shp.image(frame,h,t,self.barrel_elevation,factors=factors,gradient=gradient,light_profile=profile)
+        if prepared is None:
+            x,y=self.screen_position(map_system)
+            probe=self.sprite_probe()
+            bounds=self._art_rect(probe,map_system,(x,y))
+            if not surface.get_rect().colliderect(bounds.inflate(48,32)):
+                return
+            if isinstance(self.shp,VoxelSprite) and hasattr(map_system,'light_factors'):
+                args,kwargs=self._voxel_draw_args(map_system)
+                image=self.shp.image(*args,**kwargs)
+            else:
+                args=None
+                image=self.sprite_image()
+                if hasattr(map_system,'tint_art'): image=map_system.tint_art(image,self.grid_x,self.grid_y,category)
+        else:
+            x,y,args,kwargs,image=prepared
+        if args is not None:
+            frame,h,t,_=args
+            gradient=kwargs['gradient']
             warm=getattr(map_system,'voxel_warmup',None)
             scene=self.shp.ordered_scene
             if warm is not None and scene is not None:
@@ -266,9 +292,6 @@ class Unit:
                     nt=(t+(1 if dt>0 else -1 if dt<0 else 0))%32
                     warm.offer(scene,(frame,nh,nt,self.barrel_elevation,gradient))
                 self._last_voxel_heading=(h,t)
-        else:
-            image=self.sprite_image()
-            if hasattr(map_system,'tint_art'): image=map_system.tint_art(image,self.grid_x,self.grid_y,category)
         rect=self._art_rect(image,map_system,(x,y))
         if self.selected:
             x, y = self.screen_position(map_system)

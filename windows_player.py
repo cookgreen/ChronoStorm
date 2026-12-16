@@ -50,7 +50,8 @@ def self_test():
     assert (ROOT / "OpenCRS.ico").is_file()
     assert (ROOT / "data" / "sidebar_sov.py").is_file()
     ET.parse(ROOT / "data" / "sidebar_sov.xml")
-    from engine.rendering.native_ordered import backend
+    from engine.rendering.native_ordered import backend,PreparedRender,render_jobs
+    from engine.rendering.ordered_scene import IndexedPose
     from engine.rendering.ordered_voxel import Visibility
     from array import array
     native=backend()
@@ -61,6 +62,11 @@ def self_test():
     hull=array('I',[0x4080|(42<<16)|(90<<24)])
     state=native.snapshot([hull])
     assert native.merge([],state)==bytes((0x80,0x40,42,0x81,0x40,42))
+    palette=tuple((i,i,i) for i in range(256))
+    pose=IndexedPose(native.merge([],state),b'')
+    job=PreparedRender(native,([],state,b''),palette,(8,8),(4,68),True)
+    assert job.finish(render_jobs(native,[job])[0])[0]==pose
+    assert job.rgba==native.rgba(pose,palette,(8,8),(4,68),True,True)
     pygame.display.init()
     pygame.display.set_mode((64, 64))
     # Reproduce the Windows registry TypeError reported by a player.

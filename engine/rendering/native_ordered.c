@@ -3,12 +3,13 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <limits.h>
+#include <string.h>
 #if defined(_WIN32)
 #define EXPORT __declspec(dllexport)
 #else
 #define EXPORT __attribute__((visibility("default")))
 #endif
-EXPORT int ordered_abi(void) { return 3; }
+EXPORT int ordered_abi(void) { return 4; }
 
 static int32_t read_i32(const uint8_t *p) {
     uint32_t u=(uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
@@ -149,7 +150,9 @@ EXPORT int ordered_merge(const uint8_t *base,size_t baselen,const uint32_t *cons
     for(uint32_t y=0;y<256;y++){
         if(!rows[y])continue;
         for(uint32_t x=0;x<256;x++){
-            uint32_t a=(y<<8)|x;uint8_t c=pixels[a];
+            uint32_t a=(y<<8)|x;
+            if((x&7u)==0){uint64_t block;memcpy(&block,pixels+a,8);if(!block){x+=7;continue;}}
+            uint8_t c=pixels[a];
             if(!c)continue;
             if(!x || x==255 || !y || y==255 || capacity-n<3)return -1;
             out[n++]=(uint8_t)x;out[n++]=(uint8_t)y;out[n++]=c;
@@ -174,4 +177,36 @@ EXPORT int ordered_rgba(const uint8_t *body,size_t blen,const uint8_t *shadow,si
         }
     }
     return 0;
+}
+
+
+/* Independent prepared poses. All buffers are allocated and retained by the
+ * caller; only this job's outputs are written. No SDL or global mutable state.
+ * Each batch can safely run concurrently with unrelated batches. */
+typedef struct {
+    const uint8_t *base;
+    size_t baselen;
+    const uint32_t *const *streams;
+    const size_t *counts;
+    size_t count;
+    uint8_t *body;
+    size_t capacity;
+    const uint8_t *shadow;
+    size_t slen;
+    const uint8_t *palette;
+    uint8_t *rgba;
+    int32_t w,h,ox,oy,merge,result;
+} OrderedJob;
+
+EXPORT void ordered_render_jobs(OrderedJob *jobs,size_t count) {
+    for(size_t i=0;i<count;i++){
+        OrderedJob *j=jobs+i;
+        int n;
+        if(j->merge)n=ordered_merge(j->base,j->baselen,j->streams,j->counts,j->count,j->body,j->capacity);
+        else n=j->capacity<=INT_MAX?(int)j->capacity:-1;
+        if(n<=0 || ordered_rgba(j->body,(size_t)n,j->shadow,j->slen,j->palette,j->rgba,j->w,j->h,j->ox,j->oy)){
+            j->result=-1;continue;
+        }
+        j->result=n;
+    }
 }

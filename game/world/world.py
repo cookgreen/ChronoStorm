@@ -30,6 +30,8 @@ class World:
         self.debug_markers=True
         from engine.rendering.pose_warmup import PoseWarmup
         self.voxel_warmup=PoseWarmup()
+        from engine.rendering.voxel_batch import VoxelBatch
+        self.voxel_batch=VoxelBatch()
 
     def add_unit(self, unit):
         from game.world.stock_setup import owner_color
@@ -424,7 +426,9 @@ class World:
                         depth=max(depth,max(self.map.bridges.span_depth[c] for c in on_span)+.01)
             add(depth, 4, 'unit', unit)
 
-        for _, _, _, kind, payload in sorted(queue, key=lambda item:(item[0], item[1], item[2])):
+        queue.sort(key=lambda item:(item[0],item[1],item[2]))
+        prepared=self.voxel_batch.prepare((payload for _,_,_,kind,payload in queue if kind=='unit'),surface,self.map)
+        for _, _, _, kind, payload in queue:
             if kind == 'static':
                 cell, frame = payload
                 sx, sy = self.map.grid_to_screen(*cell)
@@ -447,7 +451,8 @@ class World:
                 building.draw_animation(surface, self.map, index)
             else:
                 unit = payload
-                unit.draw(surface, self.map)
+                if id(unit) in prepared:unit.draw(surface,self.map,prepared[id(unit)])
+                else:unit.draw(surface,self.map)
                 if not self.debug_markers:
                     continue
                 sx, sy = unit.screen_position(self.map)

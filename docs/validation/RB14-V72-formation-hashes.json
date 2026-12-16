@@ -1,0 +1,38 @@
+[
+  {
+    "units": 200,
+    "baseline_sha256": "1c3b572de87083c939917511d31ecbc782897e0b586340c2c067806e744c6975",
+    "v72_sha256": "1c3b572de87083c939917511d31ecbc782897e0b586340c2c067806e744c6975",
+    "match": true
+  },
+  {
+    "units": 350,
+    "baseline_sha256": "1fcc9c76b2a01deabfa122b1b0d4d5d2fbb382a8d3a39bc4697cc772f0774a0d",
+    "v72_sha256": "1fcc9c76b2a01deabfa122b1b0d4d5d2fbb382a8d3a39bc4697cc772f0774a0d",
+    "match": true
+  },
+  {
+    "units": 500,
+    "baseline_sha256": "1d0567243eff9fc10128fb0cbfbbc750ecc87460cf320a10e42ecbfc7cd9b9e7",
+    "v72_sha256": "1d0567243eff9fc10128fb0cbfbbc750ecc87460cf320a10e42ecbfc7cd9b9e7",
+    "match": true
+  },
+  {
+    "units": 1000,
+    "baseline_sha256": "a43c795aee7d417f5fc7e74f10f5bbe8d82540efd9aa1ab6657e7b6d1a16d897",
+    "v72_sha256": "a43c795aee7d417f5fc7e74f10f5bbe8d82540efd9aa1ab6657e7b6d1a16d897",
+    "match": true
+  },
+  {
+    "workload": "500 independent, 64 frames",
+    "baseline_sha256": "8cc3dc2b7a45c43b864b514270d2febce8dc6cc6e466699c6f69d85263890065",
+    "v72_sha256": "8cc3dc2b7a45c43b864b514270d2febce8dc6cc6e466699c6f69d85263890065",
+    "match": true
+  },
+  {
+    "workload": "1000 mixed, 1280x800 viewport",
+    "baseline_sha256": "168686f1c5c6c30d667296ca86660d8a0e78fca8a917a062eb500da468a1b531",
+    "v72_sha256": "168686f1c5c6c30d667296ca86660d8a0e78fca8a917a062eb500da468a1b531",
+    "match": true
+  }
+]
