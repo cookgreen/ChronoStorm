@@ -8,7 +8,7 @@
 #else
 #define EXPORT __attribute__((visibility("default")))
 #endif
-EXPORT int ordered_abi(void) { return 1; }
+EXPORT int ordered_abi(void) { return 3; }
 
 static int32_t read_i32(const uint8_t *p) {
     uint32_t u=(uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
@@ -101,6 +101,61 @@ EXPORT int ordered_compact(const uint8_t *pixels,uint8_t *out) {
         out[n++]=(uint8_t)a;out[n++]=(uint8_t)(a>>8);out[n++]=c;
     }
     return n;
+}
+/* Exact composition of ordered candidate streams. Row marks include zero
+ * erasures and unconditional neighbor stores, even across a row boundary. */
+static void replay_rows(uint8_t *pixels,uint8_t *depth,uint8_t *rows,
+                        const uint32_t *const *streams,const size_t *counts,size_t count) {
+    for(size_t j=0;j<count;j++){
+        const uint32_t *commands=streams[j];
+        for(size_t i=0;i<counts[j];i++){
+            uint32_t w=commands[i],a=w&65535u;uint8_t z=(uint8_t)(w>>24),c=(uint8_t)(w>>16);
+            if(z<=depth[a])continue;
+            pixels[a]=c;depth[a]=z;rows[a>>8]=1;
+            if(a<65535u){++a;pixels[a]=c;depth[a]=z;rows[a>>8]=1;}
+        }
+    }
+}
+/* Hull is always first against empty buffers. Cache its complete final
+ * (index, depth) state, including zero-color depth and edge pixels.
+ * This is not independent surface compositing: attachments still replay
+ * against the shared initialized depth and can erase or overwrite it. */
+EXPORT int ordered_snapshot(const uint32_t *const *streams,const size_t *counts,size_t count,
+                            uint8_t *out,size_t capacity) {
+    uint8_t pixels[65536]={0},depth[65536]={0},rows[256]={0};
+    replay_rows(pixels,depth,rows,streams,counts,count);
+    size_t n=0;
+    for(uint32_t y=0;y<256;y++){
+        if(!rows[y])continue;
+        for(uint32_t x=0;x<256;x++){
+            uint32_t a=(y<<8)|x;uint8_t z=depth[a];
+            if(!z)continue;
+            if(capacity-n<4)return -1;
+            out[n++]=(uint8_t)x;out[n++]=(uint8_t)y;out[n++]=pixels[a];out[n++]=z;
+        }
+    }
+    return (int)n;
+}
+EXPORT int ordered_merge(const uint8_t *base,size_t baselen,const uint32_t *const *streams,
+                         const size_t *counts,size_t count,uint8_t *out,size_t capacity) {
+    if(baselen%4)return -1;
+    uint8_t pixels[65536]={0},depth[65536]={0},rows[256]={0};
+    for(size_t i=0;i<baselen;i+=4){
+        uint32_t a=(uint32_t)base[i]|((uint32_t)base[i+1]<<8);
+        pixels[a]=base[i+2];depth[a]=base[i+3];rows[a>>8]=1;
+    }
+    replay_rows(pixels,depth,rows,streams,counts,count);
+    size_t n=0;
+    for(uint32_t y=0;y<256;y++){
+        if(!rows[y])continue;
+        for(uint32_t x=0;x<256;x++){
+            uint32_t a=(y<<8)|x;uint8_t c=pixels[a];
+            if(!c)continue;
+            if(!x || x==255 || !y || y==255 || capacity-n<3)return -1;
+            out[n++]=(uint8_t)x;out[n++]=(uint8_t)y;out[n++]=c;
+        }
+    }
+    return (int)n;
 }
 /* RGBA output in explicit byte order. Shadow precedes opaque body. */
 EXPORT int ordered_rgba(const uint8_t *body,size_t blen,const uint8_t *shadow,size_t slen,

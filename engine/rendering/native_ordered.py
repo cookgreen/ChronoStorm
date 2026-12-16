@@ -33,11 +33,13 @@ class Backend:
             'ordered_project':([P,N,P,P,P,P,U32,P,N],C.c_int),
             'ordered_replay':([P,P,P,N],None),
             'ordered_compact':([P,P],C.c_int),
+            'ordered_snapshot':([P,P,N,P,N],C.c_int),
+            'ordered_merge':([P,N,P,P,N,P,N],C.c_int),
             'ordered_rgba':([P,N,P,N,P,P,C.c_int32,C.c_int32,C.c_int32,C.c_int32],C.c_int),
         }
         for name,(args,result) in signatures.items():
             fn=getattr(self.lib,name);fn.argtypes=args;fn.restype=result
-        if self.lib.ordered_abi()!=1: raise ValueError('Native ordered ABI mismatch')
+        if self.lib.ordered_abi()!=3: raise ValueError('Native ordered ABI mismatch')
 
     def decode(self,section,reverse):
         w,h,d=section.size;cols=w*h
@@ -73,6 +75,29 @@ class Backend:
         if len(indices)!=65536: raise ValueError('Invalid native visibility buffer')
         out=bytearray(3*65536)
         n=self.lib.ordered_compact(_buffer(indices),_buffer(out))
+        if n<0: raise ValueError('Ordered body touches buffer edge')
+        return bytes(out[:n])
+
+    def _stream_args(self,streams):
+        if any(not isinstance(s,array) or s.typecode!='I' or s.itemsize!=4 for s in streams):
+            raise ValueError('Invalid native command stream')
+        info=[s.buffer_info() for s in streams]
+        # Immutable cached arrays own the pointed-to storage throughout the call.
+        ptrs=(P*len(info))(*(addr for addr,_ in info))
+        counts=(N*len(info))(*(count for _,count in info))
+        return ptrs,counts,sum(counts)
+
+    def snapshot(self,streams):
+        ptrs,counts,total=self._stream_args(streams)
+        out=bytearray(4*max(1,min(65536,2*total)))
+        n=self.lib.ordered_snapshot(ptrs,counts,len(streams),_buffer(out),len(out))
+        if n<0:raise ValueError('Invalid native hull state')
+        return bytes(out[:n])
+
+    def merge(self,streams,base=b''):
+        ptrs,counts,total=self._stream_args(streams)
+        out=bytearray(3*max(1,min(65536,2*total+len(base)//4)))
+        n=self.lib.ordered_merge(base,len(base),ptrs,counts,len(streams),_buffer(out),len(out))
         if n<0: raise ValueError('Ordered body touches buffer edge')
         return bytes(out[:n])
 

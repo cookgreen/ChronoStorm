@@ -81,6 +81,10 @@ def main(argv=None):
                      part_hits=sum(getattr(s.ordered_scene,'part_hits',0) for s in sprites if s.ordered_scene),
                      part_misses=sum(getattr(s.ordered_scene,'part_misses',0) for s in sprites if s.ordered_scene),
                      part_bytes=sum(getattr(s.ordered_scene,'part_bytes',0) for s in sprites if s.ordered_scene),
+                     geometry_hits=sum(getattr(s.ordered_scene,'geometry_hits',0) for s in sprites if s.ordered_scene),
+                     geometry_misses=sum(getattr(s.ordered_scene,'geometry_misses',0) for s in sprites if s.ordered_scene),
+                     turn_first_ms=turn[0],turn_last_ms=turn[-1],
+                     turn_first_half_median_ms=median(turn[:len(turn)//2]),turn_second_half_median_ms=median(turn[len(turn)//2:]),
                      distinct_initial_poses=len({(id(u.shp),u.hull_heading,u.turret_heading) for u in units}),diverse=a.diverse)
             report['stress'].append(row)
             pygame.image.save(surface,str(out/f'formation-{count}.png'))

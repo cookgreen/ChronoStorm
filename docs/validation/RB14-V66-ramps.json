@@ -1,0 +1,192 @@
+{
+  "scope": "Headless actual Unit.draw, real clear TMP test arena and stock ramps; not full battle FPS",
+  "stress": [
+    {
+      "units": 1,
+      "frames": 2,
+      "cold_ms": 6.301498000539141,
+      "steady_median_ms": 0.17699299996820628,
+      "steady_max_ms": 0.261656000475341,
+      "turn_median_ms": 3.4207619996777794,
+      "turn_max_ms": 4.132917999413621,
+      "draw_calls": 5,
+      "fallbacks": 0,
+      "indexed_hits": 0,
+      "indexed_misses": 3,
+      "indexed_bytes": 11337,
+      "surface_entries": 3,
+      "part_hits": 0,
+      "part_misses": 9,
+      "part_bytes": 24626,
+      "geometry_hits": 0,
+      "geometry_misses": 9,
+      "turn_first_ms": 4.132917999413621,
+      "turn_last_ms": 2.7086059999419376,
+      "turn_first_half_median_ms": 4.132917999413621,
+      "turn_second_half_median_ms": 2.7086059999419376,
+      "distinct_initial_poses": 1,
+      "diverse": false
+    }
+  ],
+  "ramps": [
+    {
+      "theater": "SNOW",
+      "map_crc": "8279D64C",
+      "cell": [
+        2,
+        99
+      ],
+      "gradient": [
+        -4,
+        -4
+      ],
+      "height": 9,
+      "headings": 4,
+      "changed": true,
+      "opaque_pixels": 490,
+      "fallbacks": 0
+    },
+    {
+      "theater": "SNOW",
+      "map_crc": "8279D64C",
+      "cell": [
+        2,
+        100
+      ],
+      "gradient": [
+        -4,
+        0
+      ],
+      "height": 9,
+      "headings": 4,
+      "changed": true,
+      "opaque_pixels": 691,
+      "fallbacks": 0
+    },
+    {
+      "theater": "SNOW",
+      "map_crc": "8279D64C",
+      "cell": [
+        2,
+        101
+      ],
+      "gradient": [
+        -4,
+        4
+      ],
+      "height": 9,
+      "headings": 4,
+      "changed": true,
+      "opaque_pixels": 867,
+      "fallbacks": 0
+    },
+    {
+      "theater": "TEMPERATE",
+      "map_crc": "8F7A9E5B",
+      "cell": [
+        3,
+        54
+      ],
+      "gradient": [
+        -4,
+        -4
+      ],
+      "height": 1,
+      "headings": 4,
+      "changed": true,
+      "opaque_pixels": 490,
+      "fallbacks": 0
+    },
+    {
+      "theater": "TEMPERATE",
+      "map_crc": "8F7A9E5B",
+      "cell": [
+        3,
+        55
+      ],
+      "gradient": [
+        -4,
+        0
+      ],
+      "height": 1,
+      "headings": 4,
+      "changed": true,
+      "opaque_pixels": 691,
+      "fallbacks": 0
+    },
+    {
+      "theater": "TEMPERATE",
+      "map_crc": "8F7A9E5B",
+      "cell": [
+        3,
+        56
+      ],
+      "gradient": [
+        -4,
+        4
+      ],
+      "height": 1,
+      "headings": 4,
+      "changed": true,
+      "opaque_pixels": 867,
+      "fallbacks": 0
+    },
+    {
+      "theater": "URBAN",
+      "map_crc": "9909EE48",
+      "cell": [
+        31,
+        62
+      ],
+      "gradient": [
+        4,
+        0
+      ],
+      "height": 2,
+      "headings": 4,
+      "changed": true,
+      "opaque_pixels": 1032,
+      "fallbacks": 0
+    },
+    {
+      "theater": "URBAN",
+      "map_crc": "9909EE48",
+      "cell": [
+        34,
+        61
+      ],
+      "gradient": [
+        4,
+        -4
+      ],
+      "height": 5,
+      "headings": 4,
+      "changed": true,
+      "opaque_pixels": 857,
+      "fallbacks": 0
+    },
+    {
+      "theater": "URBAN",
+      "map_crc": "9909EE48",
+      "cell": [
+        34,
+        64
+      ],
+      "gradient": [
+        4,
+        4
+      ],
+      "height": 5,
+      "headings": 4,
+      "changed": true,
+      "opaque_pixels": 1133,
+      "fallbacks": 0
+    }
+  ],
+  "map_errors": [],
+  "native_backend": {
+    "enabled": true,
+    "reason": null
+  },
+  "passed": true
+}

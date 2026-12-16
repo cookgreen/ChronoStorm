@@ -114,6 +114,8 @@ class VoxelSprite:
                 except ValueError as exc: raise ValueError('VXL/HVA limb mismatch: '+role+' ('+str(exc)+')') from exc
             self.parts.append((role,model,motion,surface_points(model)))
             self.raw_parts.append(pair[0])
+        self.has_turret=any(role!='body' for role,*_ in self.parts)
+        self.has_barrel=any(role=='barrel' for role,*_ in self.parts)
         self.palette=tuple(tuple(c) for c in (palette or self.parts[0][1].palette))
         self.palette_cache=OrderedDict()
         self.vpl=vpl
@@ -139,7 +141,7 @@ class VoxelSprite:
             raise ValueError('Voxel bounds exceed supported canvas')
         self.canvas_size=(2*hx,2*hy)
         self.ground_anchor=(hx,hy)
-        self.cache_limit=max(8,min(128,self.CACHE_BYTES//(4*self.canvas_size[0]*self.canvas_size[1])))
+        self.cache_limit=max(8,min(512,self.CACHE_BYTES//(4*self.canvas_size[0]*self.canvas_size[1])))
         self.frames=HeadingFrames(self)
         self.bounds_probe=pygame.Surface(self.canvas_size,pygame.SRCALPHA)
 
@@ -154,6 +156,9 @@ class VoxelSprite:
         frame=int(frame)
         hull=int(hull)%32;turret=int(turret)%32
         elevation=max(-2,min(2,int(elevation)))
+        if raster=='ordered':
+            if not self.has_turret:turret=hull
+            if not self.has_barrel:elevation=0
         frame_key=tuple(frame%m.frames if m else 0 for _,_,m,_ in self.parts)
         key=(frame_key,hull,turret,elevation,self.lighting,factors,shadow_enabled,raster,gradient,light_profile)
         if key in self.cache:

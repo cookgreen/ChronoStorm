@@ -58,6 +58,9 @@ def self_test():
     probe=Visibility()
     native.replay(probe,array('I',[100|(42<<16)|(90<<24)]))
     assert probe.indices[100:102]==b'**' and probe.depth[100:102]==b'ZZ'
+    hull=array('I',[0x4080|(42<<16)|(90<<24)])
+    state=native.snapshot([hull])
+    assert native.merge([],state)==bytes((0x80,0x40,42,0x81,0x40,42))
     pygame.display.init()
     pygame.display.set_mode((64, 64))
     # Reproduce the Windows registry TypeError reported by a player.

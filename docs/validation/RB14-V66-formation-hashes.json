@@ -1,0 +1,37 @@
+{
+  "scope": "Final full PNG output from identical stress workload; original resources stay local",
+  "matches": [
+    {
+      "baseline": "v60",
+      "candidate": "v66-release",
+      "vehicles": 200,
+      "baseline_sha256": "1c3b572de87083c939917511d31ecbc782897e0b586340c2c067806e744c6975",
+      "candidate_sha256": "1c3b572de87083c939917511d31ecbc782897e0b586340c2c067806e744c6975",
+      "match": true
+    },
+    {
+      "baseline": "v60",
+      "candidate": "v66-release",
+      "vehicles": 350,
+      "baseline_sha256": "1fcc9c76b2a01deabfa122b1b0d4d5d2fbb382a8d3a39bc4697cc772f0774a0d",
+      "candidate_sha256": "1fcc9c76b2a01deabfa122b1b0d4d5d2fbb382a8d3a39bc4697cc772f0774a0d",
+      "match": true
+    },
+    {
+      "baseline": "v60",
+      "candidate": "v66-release",
+      "vehicles": 500,
+      "baseline_sha256": "1d0567243eff9fc10128fb0cbfbbc750ecc87460cf320a10e42ecbfc7cd9b9e7",
+      "candidate_sha256": "1d0567243eff9fc10128fb0cbfbbc750ecc87460cf320a10e42ecbfc7cd9b9e7",
+      "match": true
+    },
+    {
+      "baseline": "v60-long",
+      "candidate": "v66-release-long",
+      "vehicles": 500,
+      "baseline_sha256": "8cc3dc2b7a45c43b864b514270d2febce8dc6cc6e466699c6f69d85263890065",
+      "candidate_sha256": "8cc3dc2b7a45c43b864b514270d2febce8dc6cc6e466699c6f69d85263890065",
+      "match": true
+    }
+  ]
+}

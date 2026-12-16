@@ -1,0 +1,38 @@
+{
+  "scope": "Headless actual Unit.draw, real clear TMP test arena and stock ramps; not full battle FPS",
+  "stress": [
+    {
+      "units": 500,
+      "frames": 64,
+      "cold_ms": 487.2981250000521,
+      "steady_median_ms": 19.022173499706696,
+      "steady_max_ms": 36.64673799994489,
+      "turn_median_ms": 54.824031999942235,
+      "turn_max_ms": 102.85802899943519,
+      "draw_calls": 64500,
+      "fallbacks": 0,
+      "indexed_hits": 10536,
+      "indexed_misses": 16681,
+      "indexed_bytes": 8380213,
+      "surface_entries": 564,
+      "part_hits": 42639,
+      "part_misses": 7404,
+      "part_bytes": 3303656,
+      "geometry_hits": 7020,
+      "geometry_misses": 384,
+      "turn_first_ms": 102.85802899943519,
+      "turn_last_ms": 47.08929899970826,
+      "turn_first_half_median_ms": 55.556316500315006,
+      "turn_second_half_median_ms": 52.21715099969515,
+      "distinct_initial_poses": 464,
+      "diverse": true
+    }
+  ],
+  "ramps": [],
+  "map_errors": [],
+  "native_backend": {
+    "enabled": true,
+    "reason": null
+  },
+  "passed": true
+}

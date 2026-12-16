@@ -15,7 +15,8 @@ class PoseWarmup:
         self.pending.clear();self.last_ms=0.
     def offer(self,scene,pose):
         key=scene.pose_key(*pose)
-        if key in scene.cache or len(scene.cache)>=scene.MAX_POSES or len(self.pending)>=self.max_pending:return
+        if (key in scene.cache or len(scene.cache)>=scene.MAX_POSES or scene.bytes>=scene.MAX_BYTES*.8
+                or len(self.pending)>=self.max_pending):return
         self.pending.setdefault((id(scene),key),(scene,pose))
     def run(self,available_ms=None):
         budget=self.budget_ms if available_ms is None else max(0.,min(self.budget_ms,available_ms))

@@ -7,7 +7,7 @@
 **独立开源 RTS 引擎 · 原版资源兼容 · 面向未来的 Mod 创作**
 
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Alpha](https://img.shields.io/badge/development-RB14--V.60%20Alpha-BF573D)](README_RB13.md)
+[![Alpha](https://img.shields.io/badge/development-RB14--V.66%20Alpha-BF573D)](README_RB13.md)
 [![CI](https://github.com/cookgreen/ChronoStorm/actions/workflows/alpha-ci.yml/badge.svg?branch=main)](https://github.com/cookgreen/ChronoStorm/actions)
 
 [Windows 试玩版](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml) · [快速试玩](#快速试玩) · [开发视频](https://www.youtube.com/@ckgndodocat) · [反馈问题](https://github.com/cookgreen/ChronoStorm/issues/new) · [English](README.md)
@@ -44,7 +44,7 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 
 ## 快速试玩
 
-从 [Windows 构建页面](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml) 获取最新成功的 OpenCRS-RB14-V60-Windows-x64 便携试玩包（下载 Actions 附件可能需要登录 GitHub）。
+从 [Windows 构建页面](https://github.com/cookgreen/ChronoStorm/actions/workflows/windows-player.yml) 获取最新成功的 OpenCRS-RB14-V66-Windows-x64 便携试玩包（下载 Actions 附件可能需要登录 GitHub）。
 
 **第一步：** 完整解压试玩包，不要移动或删除其中的文件夹。
 
@@ -70,7 +70,7 @@ OpenCRS（原名 ChronoStorm）是一款独立等距视角 RTS 引擎，支持�
 
 ## 当前限制
 
-当前开发里程碑为 RB14-V.60，不是原版完全兼容版本。97 个地图目录记录并不等于全部可玩，部分资源依赖仍有缺失。步兵子单元格、工程师交互、海空军、原版 AI 与战役操作码、精确 VXL/VPL 渲染、完整断桥修桥机制、YR 兼容性及 Mod 支持仍需完善。30 分钟真实时间压力测试和人工完整对局尚未完成验收。
+当前开发里程碑为 RB14-V.66，不是原版完全兼容版本。97 个地图目录记录并不等于全部可玩，部分资源依赖仍有缺失。步兵子单元格、工程师交互、海空军、原版 AI 与战役操作码、精确 VXL/VPL 渲染、完整断桥修桥机制、YR 兼容性及 Mod 支持仍需完善。30 分钟真实时间压力测试和人工完整对局尚未完成验收。
 
 ## 参与开发
 
@@ -90,3 +90,7 @@ OpenCRS 自有源码采用 [MIT 许可](LICENSE)，全部开发在 main 分支�
 ### RB14-V.55～V.60 原生加速
 
 Ordered RLE 默认渲染器已实现原生模块加速，覆盖解码、投影、VPL 查表、字节深度合成和精灵输出。Windows 构建自动编译、打包及验证 DLL。参见 [验收记录](docs/RB14-V55-V60.md)。
+
+### RB14-V.61～V.66 动态渲染优化
+
+完整车体索引／深度状态缓存、精确姿态投影、原生批量合成、有界姿态缓存及减少精灵复制。参见 [验收记录](docs/RB14-V61-V66.md)。
